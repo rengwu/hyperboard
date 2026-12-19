@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Hyperboard</title>
+    <link rel="stylesheet" href="/style.css" />
+    <script src="/icons.js" defer></script>
+    <script src="/app.js" defer></script>
+  </head>
+  <body>
+    <div id="login" hidden></div>
+    <div id="shell" hidden>
+      <aside id="rail" aria-label="Library navigation"></aside>
+      <button id="scrim" aria-label="Close navigation" tabindex="-1"></button>
+      <main id="panel">
+        <header>
+          <button id="menu" class="icon" aria-label="Open sidebar" title="Open sidebar">
+            <i data-lucide="panel-left"></i>
+          </button>
+          <h1 id="heading"></h1>
+          <div id="segments" class="segments" role="group" aria-label="Source" hidden></div>
+          <div class="spacer"></div>
+          <label class="search"
+            ><i data-lucide="search"></i
+            ><input
+              id="search"
+              type="search"
+              maxlength="300"
+              autocomplete="off"
+              placeholder="Search"
+              aria-label="Search"
+            /><kbd></kbd
+          ></label>
+          <button
+            id="filter"
+            class="icon"
+            popovertarget="filters"
+            aria-label="Filters"
+            title="Filters"
+          >
+            <i data-lucide="sliders-horizontal"></i>
+          </button>
+        </header>
+        <section id="library">
+          <div id="feed"></div>
+          <div id="loading" class="muted" role="status"></div>
+          <button hidden id="retry" class="pill">Retry</button>
+        </section>
+        <section id="settingsPage" hidden></section>
+      </main>
+      <div id="filters" class="menu" popover></div>
+      <div id="bulk" role="toolbar" aria-label="Selection" hidden></div>
+    </div>
+    <dialog id="dialog"></dialog>
+    <div id="toast" role="status" hidden></div>
+  </body>
+</html>

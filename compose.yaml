@@ -1,0 +1,15 @@
+services:
+  hyperboard:
+    build: .
+    restart: unless-stopped
+    init: true
+    ports:
+      - "${BIND_IP:-127.0.0.1}:${PORT:-4310}:3000"
+    volumes:
+      - "${DATA_ROOT:-./data}:/data"
+    env_file: .env
+    environment:
+      APP_KEY: ${APP_KEY:?Set APP_KEY in .env}
+      HOST: 0.0.0.0
+      PORT: 3000
+      DATA_DIR: /data

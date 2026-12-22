@@ -188,4 +188,5 @@ mock.get('/api/bookmarks/archived/', (_, res) => res.json({ count: 0, results: [
 mock.listen(port + 2, '127.0.0.1')
 s.source(1, 'linkding', { base: base(2), token: 'demo' })
 await jobs.sync(1, 'linkding')
+setInterval(jobs.tick, 30000).unref()
 app.listen(port, '127.0.0.1', () => console.log('Hyperboard', base(0), 'User demo', 'Password', pass))

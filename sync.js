@@ -1,5 +1,8 @@
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, createWriteStream } from 'node:fs'
 import { pipeline } from 'node:stream/promises'
+import { importCosmos, pruneCopies } from './cosmos.js'
+import { syncRaindrop } from './raindrop.js'
+import { githubWorker, pauseGithub, syncGithub } from './github.js'
 import sharp from 'sharp'
 import { hash, check } from './store.js'
 
@@ -19,7 +22,8 @@ async function request(url, headers) {
   }
   return r
 }
-export const mediaPath = (s, owner, source, key) => s.dir + '/media/' + owner + '/' + source + '/' + key
+export const mediaPath = (s, owner, source, key) =>
+  s.dir + '/media/' + owner + '/' + source + '/' + key
 async function download(s, owner, source, url, headers) {
   const key = hash(url + 'preview')
   const path = mediaPath(s, owner, source, key)
@@ -64,10 +68,31 @@ function prunePreviews(s, owner, source) {
     if (/^[a-f0-9]{64}$/.test(key) && !keep.has(key)) rmSync(dir + key, { force: true })
   }
 }
-export function scheduler(s, env) {
+export function scheduler(s, env, requestGithub = fetch, requestRaindrop = fetch) {
+  const github = githubWorker(s, requestGithub)
   const active = new Set()
   const running = (owner, name) => active.has(owner + ':' + name)
-  async function sync(owner, name) {
+  // An edit can arrive while a change page or a previous media copy is in flight.
+  const waiting = new Map()
+  function release(key) {
+    const queue = waiting.get(key)
+    if (queue?.length) return queue.shift()()
+    waiting.delete(key)
+    active.delete(key)
+  }
+  async function editCosmos(owner, fn) {
+    const key = owner + ':cosmos'
+    if (active.has(key)) {
+      if (!waiting.has(key)) waiting.set(key, [])
+      await new Promise((resolve) => waiting.get(key).push(resolve))
+    } else active.add(key)
+    try {
+      await fn()
+    } finally {
+      release(key)
+    }
+  }
+  async function sync(owner, name, manual = true) {
     const key = owner + ':' + name
     if (active.has(key)) return
     active.add(key)
@@ -93,17 +118,31 @@ export function scheduler(s, env) {
     try {
       const c = s.source(owner, name)
       if (!c) return
+      if (name === 'github') {
+        github.stop(owner)
+        if (c.retry > Date.now()) return mark('GitHub rate limit · Retrying later', c.retry)
+        if (c.paused)
+          return mark('GitHub token expired or invalid · Replace token', Date.now() + 86400000)
+        await syncGithub(s, owner, c, requestGithub, manual)
+        mark('Up to date', Date.now() + Math.max(60, Number(env.SYNC_SECONDS) || 900) * 1000, true)
+        return
+      }
       const save = () => s.source(owner, name, c)
       let more = false
-      if (name === 'linkding') {
+      if (name === 'raindrop') {
+        await syncRaindrop(s, owner, c, env, requestRaindrop)
+      } else if (name === 'linkding') {
         const headers = { Authorization: 'Token ' + c.token }
         const entries = new Map()
         for (const path of ['/api/bookmarks/', '/api/bookmarks/archived/']) {
-          for (let offset = 0; ; ) {
+          for (let offset = 0; ;) {
             const page = await (
               await request(c.base + path + '?limit=100&offset=' + offset, headers)
             ).json()
-            check(Array.isArray(page.results) && Number.isInteger(page.count), 'Invalid Linkding page')
+            check(
+              Array.isArray(page.results) && Number.isInteger(page.count),
+              'Invalid Linkding page',
+            )
             for (const b of page.results) {
               const p = {
                 url: b.url,
@@ -130,22 +169,42 @@ export function scheduler(s, env) {
           }
         }
         s.transaction(() => {
-          for (const [id, p] of entries) s.put(owner, name, id, p)
+          for (const [id, p] of entries) s.put(owner, name, id, p, false, c)
           for (const row of s.all(
-            'SELECT remote FROM items WHERE owner=? AND source=? AND removed=0',
+            'SELECT * FROM items WHERE owner=? AND source=? AND removed=0',
             owner,
             name,
           )) {
-            if (!entries.has(row.remote)) s.put(owner, name, row.remote, null, true)
+            if (!entries.has(row.remote)) s.retire(row, c)
           }
         })
-      } else {
+      } else if (name === 'x' || name === 'pinterest' || name === 'cosmos') {
         const headers = { Authorization: 'Bearer ' + c.token }
         for (let n = 0; n < 100; n++) {
           const page = await (
             await request(c.base + '/v1/changes?cursor=' + (c.cursor || 0), headers)
           ).json()
-          check(Array.isArray(page.items) && Number.isSafeInteger(page.cursor), 'Invalid change feed')
+          check(
+            Array.isArray(page.items) && Number.isSafeInteger(page.cursor),
+            'Invalid change feed',
+          )
+          if (name === 'cosmos') {
+            await importCosmos(s, owner, c, page)
+            more = !!page.more
+            if (more) continue
+            break
+          }
+          if (name === 'pinterest') {
+            check(
+              Array.isArray(page.boards) &&
+                page.boards.every(
+                  (b) =>
+                    typeof b.id === 'string' && /^\d+$/.test(b.id) && typeof b.name === 'string',
+                ),
+              'Invalid Pinterest boards',
+            )
+            c.boards = page.boards
+          }
           for (const it of page.items) {
             if (it.removed) continue
             check(Number.isSafeInteger(it.id), 'Invalid record')
@@ -153,25 +212,43 @@ export function scheduler(s, env) {
               delete m.original
               if (m.preview) {
                 const path = c.base + '/api/items/' + it.id + '/media/' + i
-                m.preview = await file(path, headers)
+                const version =
+                  name === 'pinterest' && m.version ? '?v=' + encodeURIComponent(m.version) : ''
+                m.preview = await file(path + version, headers)
+                delete m.version
                 check(m.preview, 'Preview unavailable')
               }
             }
           }
           s.transaction(() => {
-            for (const it of page.items) s.put(owner, name, it.id, it.payload, !!it.removed)
+            for (const it of page.items) {
+              if (it.removed) {
+                const row = s.get(
+                  'SELECT * FROM items WHERE owner=? AND source=? AND remote=? AND removed=0',
+                  owner,
+                  name,
+                  String(it.id),
+                )
+                if (row) s.retire(row, c)
+              } else s.put(owner, name, it.id, it.payload, false, c)
+            }
             c.cursor = page.cursor
             save()
           })
           more = !!page.more
           if (!more) break
         }
-      }
-      prunePreviews(s, owner, name)
+      } else throw new Error('Unknown source')
+      if (name === 'cosmos') pruneCopies(s, owner)
+      else prunePreviews(s, owner, name)
       const seconds = Math.max(60, Number(env.SYNC_SECONDS) || 900)
       mark(
         [
-          more ? 'Backfill in progress' : 'Up to date',
+          name === 'cosmos' && c.expired
+            ? 'Cosmos session expired · Reconnect in Cosmos Archive'
+            : more
+              ? 'Backfill in progress'
+              : 'Up to date',
           pending ? pending + ' media pending' : '',
         ]
           .filter(Boolean)
@@ -180,6 +257,7 @@ export function scheduler(s, env) {
         true,
       )
     } catch (e) {
+      if (name === 'github') pauseGithub(s, owner, e)
       const message =
         e.status || /^(Source returned)/.test(e.message)
           ? e.message
@@ -187,12 +265,14 @@ export function scheduler(s, env) {
       const wait = 900
       mark(message, Math.max(Date.now() + wait * 1000, e.retry || 0))
     } finally {
-      active.delete(key)
+      release(key)
     }
   }
   function tick() {
     for (const r of s.all('SELECT owner,source FROM sources WHERE due<=?', Date.now()))
-      void sync(r.owner, r.source)
+      void sync(r.owner, r.source, false)
+    for (const { owner } of s.all("SELECT owner FROM sources WHERE source='github'"))
+      if (!running(owner, 'github')) void github.run(owner)
   }
-  return { tick, sync, running }
+  return { tick, sync, running, editCosmos, github }
 }

@@ -2,7 +2,7 @@ FROM node:24-bookworm-slim
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force && mkdir /data && chown node:node /data
-COPY server.js store.js sync.js ./
+COPY server.js store.js sync.js cosmos.js github.js raindrop.js ./
 COPY public ./public
 ENV HOST=0.0.0.0 PORT=3000 DATA_DIR=/data
 EXPOSE 3000

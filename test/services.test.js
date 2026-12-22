@@ -94,6 +94,10 @@ test('partial Linkding refresh leaves complete data and annotations in place', a
   fail = false
   await jobs.sync(1, 'linkding')
   assert.equal(s.search(1).total, 0)
+  assert.equal(s.search(1, { source: 'local', tag: 'draft' }, true).total, 1)
+  results = [{ id: 7, title: 'Restored', url: item.url, tag_names: [] }]
+  await jobs.sync(1, 'linkding')
+  assert.equal(s.search(1, { source: 'linkding', tag: 'draft' }, true).items[0].id, 1)
 })
 test('MCP lists and calls read-only tools', async (t) => {
   const { s, api } = await fixture(t)
@@ -138,6 +142,39 @@ test('X Archive connection handles a removal on the next page', async (t) => {
   s.source(1, 'x', { base: await listen(t, archive), token: 'dashboard' })
   await jobs.sync(1, 'x')
   assert.equal(s.search(1).total, 1)
+  s.edit(1, [1], { note: 'Personal' })
   await jobs.sync(1, 'x')
   assert.equal(s.search(1).total, 0)
+  const saved = s.search(1, { source: 'bin' }, true).items[0]
+  assert.equal(saved.note, 'Personal')
+  assert.equal(saved.text, undefined)
+  assert.equal(s.search(2, { source: 'bin' }, true).total, 0)
+  assert.throws(() => s.deleteBin(2, [1]))
+})
+
+test('Pinterest boards and search stay private across sync and disconnect', async t => {
+  const archive = express()
+  const board = { name: 'Posters', id: '9123456789012345678' }
+  const pin = { ...item, boardName: board.name, boardId: board.id, kinds: ['pin'] }
+  archive.get('/v1/changes', (req, res) => {
+    assert.equal(req.get('authorization'), 'Bearer private')
+    res.json({ boards: [board], cursor: 1, more: false,
+      items: req.query.cursor === '0' ? [{ id: 1, payload: pin }] : [] })
+  })
+  const { api, s, jobs } = await fixture(t, 'collection', {
+    PINTEREST_ARCHIVE_URL: await listen(t, archive), ALLOW_X_MODELS: 'true',
+  })
+  const source = 'pinterest'
+  assert.equal((await api('/connect', { source, token: 'private' })).status, 200)
+  for (let i = 0; i < 100 && jobs.running(1, source); i++) await new Promise(r => setTimeout(r, 10))
+  assert.deepEqual((await (await api('/me')).json()).boards, [board])
+  const result = await (await api('/api/items?q=posters&board=' + board.id)).json()
+  assert.equal(result.total, 1)
+  assert.equal(result.items[0].source, source)
+  const token = s.issue(1, 'model')
+  assert.equal((await (await api('/api/items', null, token)).json()).total, 0)
+  assert.equal((await api('/api/items/' + result.items[0].id, null, token)).status, 404)
+  assert.equal((await api('/source', { source, disconnect: true })).status, 200)
+  assert.deepEqual((await (await api('/me')).json()).boards, [])
+  assert.equal((await (await api('/api/items')).json()).total, 0)
 })

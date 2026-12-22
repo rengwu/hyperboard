@@ -11,7 +11,12 @@
     "demo": "node demo.js",
     "test:browser": "node test/browser.js",
     "test:playback": "node test/playback.js",
-    "test:integration": "node test/integration.js"
+    "test:integration": "node test/integration.js",
+    "test:raindrop": "node --test test/raindrop-browser.js",
+    "test:github": "node --test test/github-browser.js",
+    "test:github-scale": "node --test test/github-scale.js",
+    "test:cosmos": "node --test test/cosmos.js",
+    "test:pinterest": "node test/pinterest.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

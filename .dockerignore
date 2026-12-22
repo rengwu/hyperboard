@@ -6,3 +6,6 @@
 !server.js
 !store.js
 !sync.js
+!cosmos.js
+!github.js
+!raindrop.js

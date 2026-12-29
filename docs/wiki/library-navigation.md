@@ -1,0 +1,52 @@
+# Library navigation
+
+## Finding references
+
+**All references** resets the search and filters and shows the newest saves first. Choose a source in the sidebar to narrow the library. The type row shows what those sources can contain and disappears when only one type applies.
+
+Press **⌘K** or **Ctrl K** to search the current selection. For example, open GitHub Stars and search for “TypeScript” to find matching repositories. Choose **Filters → Language** for an exact language match. **Filters → Save view** stores the search, source selection and filters together.
+
+## Saved views
+
+Right-click a saved view or use its **⋯** button to **Rename**, **Edit filters** or **Delete** it. With the view focused, press **Shift+F10** to open the same menu. Renaming keeps the view’s URL. Deleting a view requires confirmation and leaves its items in the library.
+
+**Edit filters** loads the original search and filters into the library controls. Adjust them and preview the results, then choose **Save changes** or **Cancel**. Cancel returns to the previous page with its temporary filters intact.
+
+Open a saved view from the sidebar to search within it. For example, if **prompt** saves a search for “prompt”, choosing **Posts** keeps the title **prompt** and shows only matching posts. Typing “blue” in **Search prompt** requires both terms. Clearing the search keeps Posts selected. Clicking **prompt** again resets all temporary filters.
+
+Each view has a permanent ID. Its URL carries that ID and any temporary filters, so Back and reload restore the selection. Running the same search manually stays in All references. Two views with identical rules keep their own names. Saving again under the same name updates the rules and keeps the ID. Choosing a source or All references leaves the view.
+
+## Combining sources
+
+- Click one source to open it. A compatible content type, search text and personal tag stay active.
+- Use ⌘-click or Ctrl-click to add or remove a source. Shift-click selects a range. On a touchscreen, tap **Select**, choose sources, then tap **Done**.
+- A dot beside a source marks a restriction that applies only there. Use the × beside a filter to remove it.
+
+For example, choose a Raindrop folder named Work › Research and add Pinterest. The results include links from that folder and Pins from every board. The type row offers **All types**, **Links** and **Images**. Choose **Images** to see just the Pins. A search or personal tag applies across both sources.
+
+## Types and filters
+
+| Source | Types | Controls when opened alone |
+| --- | --- | --- |
+| Linkding | Links | Tags and archived bookmarks |
+| X | Posts, images, videos | Bookmarks and likes |
+| Pinterest Archive | Images | Boards |
+| Cosmos | Images, videos | Collections |
+| Raindrop | Links | Folders, tags and favorites |
+| YouTube | Videos | All videos, Liked and the [playlist gallery](youtube.md#playlist-gallery) |
+| GitHub Stars | Repositories | Language, topic and repository status |
+| Local | Based on the origins of retained items | Shared filters |
+
+An X post with a video appears in both Posts and Videos and counts once in All types. Link thumbnails and repository artwork are previews. **Hidden only** shows items you hid in Hyperboard. It is separate from Linkding's archived bookmarks and the archive status set by a repository maintainer.
+
+Direct [Pinterest sign-in](pinterest.md) checks access. The Pinterest source in the library uses the separate archive connection.
+
+## Tags and folders
+
+**My tags** opens a searchable list of tags you added in Hyperboard. Linkding and Raindrop each have a separate tag picker above their results. GitHub topics stay with repositories. Two tags with the same spelling can have different origins. Opening Pinterest with a personal /design tag active shows only the Pins you tagged.
+
+Search the Raindrop folder tree by name or path. Matching paths distinguish folders with the same name. **Include subfolders** is the initial setting. Hyperboard remembers the last choice for that user on the device. **This folder only** shows direct saves and shortcuts to child folders.
+
+## Verification
+
+The five design reviews used a simulated library with all six services, Local copies and saved views. The combined-source regression tests in `test/navigation-browser.js` use synthetic data. Run `npm run test:browser` to check the sidebar, type row, same-name tags, folder paths, saved views, keyboard shortcuts and touch selection. Existing URLs and views using `tag` and `media` keep their original matching rules.

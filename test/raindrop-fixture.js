@@ -42,8 +42,8 @@ export async function raindropFixture(t) {
     const { pathname, searchParams, origin } = new URL(url)
     mock.calls.push(pathname)
     assert.equal(opts.redirect, 'error')
-    if (pathname === '/oauth/access_token') {
-      assert.equal(origin, 'https://raindrop.io')
+    if (pathname === '/v1/oauth/access_token') {
+      assert.equal(origin, 'https://api.raindrop.io')
       assert.equal(opts.method, 'POST')
       const params = JSON.parse(opts.body)
       assert.equal(params.client_secret, 'appsecret')

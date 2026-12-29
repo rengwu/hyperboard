@@ -148,7 +148,7 @@ test('Only complete, consistent snapshots publish, and old edits and folder move
   mock.rows[50] = save(51, 1, { note: 'Unique' })
   s.source(1, 'raindrop', { ...s.source(1, 'raindrop'), expires: 0 })
   await sync()
-  assert.equal(mock.calls.filter((p) => p === '/oauth/access_token').length, 2)
+  assert.equal(mock.calls.filter((p) => p === '/v1/oauth/access_token').length, 2)
   assert.equal((await json('/api/items?folder=1')).total, 51)
   assert.deepEqual((await json('/api/items?q=unique')).items[0].path, ['Renamed'])
 })

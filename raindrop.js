@@ -28,7 +28,7 @@ async function call(request, url, options) {
 }
 
 async function grant(request, env, params) {
-  const data = await call(request, 'https://raindrop.io/oauth/access_token', {
+  const data = await call(request, 'https://api.raindrop.io/v1/oauth/access_token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -116,7 +116,8 @@ export function installRaindrop(app, s, jobs, env, request) {
       })
       void jobs.sync(req.owner, 'raindrop')
       res.redirect('/?raindrop=connected')
-    } catch {
+    } catch (e) {
+      console.error('Raindrop sign-in failed:', e.message)
       res.redirect('/?raindrop=error')
     }
   })

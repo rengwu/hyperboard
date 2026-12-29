@@ -52,11 +52,12 @@ test('Pinterest denies incomplete grants and preserves the working account on ca
   assert.equal(s.pinterestAuth(1).access, 'private-bob')
 })
 
-test('Pinterest uses the registered HTTPS origin and disables remote HTTP or incomplete credentials', async t => {
+test('Pinterest uses the registered HTTPS origin and stays off without opt-in, HTTPS or complete credentials', async t => {
   const { api } = await fixture(t, { PUBLIC_URL: 'https://library.example.org' })
   const { url } = await (await api('/pinterest/start', {})).json()
   assert.equal(new URL(url).searchParams.get('redirect_uri'), 'https://library.example.org/pinterest/callback')
-  for (const config of [{ PUBLIC_URL: 'http://library.example.org' }, { PINTEREST_APP_SECRET: '' }]) {
+  for (const config of [{ PUBLIC_URL: 'http://library.example.org' }, { PINTEREST_APP_SECRET: '' },
+    { PINTEREST_DIRECT: undefined }]) {
     const disabled = await fixture(t, config)
     const me = await (await disabled.api('/me')).json()
     assert.ok(!me.enabled.includes('pinterestDirect') && me.enabled.includes('pinterest'))

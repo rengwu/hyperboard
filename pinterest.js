@@ -11,7 +11,8 @@ export function pinterestOAuth(s, env, request) {
   const redirect = new URL('/pinterest/callback', env.PUBLIC_URL)
   if (redirect.hostname === '127.0.0.1' && redirect.protocol === 'http:') redirect.hostname = 'localhost'
   const local = redirect.protocol === 'http:' && redirect.hostname === 'localhost'
-  const enabled = !!(env.PINTEREST_APP_ID && env.PINTEREST_APP_SECRET && (local || redirect.protocol === 'https:'))
+  // Off by default: Pinterest blocks new apps from reading personal accounts. See docs/wiki/pinterest.md.
+  const enabled = !!(env.PINTEREST_DIRECT === 'true' && env.PINTEREST_APP_ID && env.PINTEREST_APP_SECRET && (local || redirect.protocol === 'https:'))
 
   function clearFlow(owner) {
     clearTimeout(pending.get(owner)?.timer)

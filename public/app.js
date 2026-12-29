@@ -2026,10 +2026,10 @@ const connectionName = (key) => sourceNames[key] + (['x', 'pinterest', 'cosmos']
 const connection = (key) => key === 'pinterestDirect'
   ? me.pinterestDirect && { source: key }
   : me.sources.find((c) => c.source === key)
+// Pinterest blocks new apps from reading personal accounts. Offer its connectors only when configured.
 function connectionChoices() {
-  if (!me.pinterestDirect && !me.enabled.includes('pinterestDirect')) return connections
-  const keys = connections.filter(k => k !== 'pinterest' || connection(k) || me.enabled.includes(k))
-  return [...keys, 'pinterestDirect']
+  return [...connections, 'pinterestDirect']
+    .filter(k => !k.startsWith('pinterest') || connection(k) || me.enabled.includes(k))
 }
 const tile = (symbol) => `<span class="pref-icon">${symbol}</span>`
 const arrow = () => `<span class="pref-arrow">${icon('chevron-right')}</span>`

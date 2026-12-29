@@ -12,7 +12,7 @@ export async function fixture(t, overrides = {}) {
   const base = 'http://127.0.0.1:' + server.address().port
   const callback = base.replace('127.0.0.1', 'localhost') + '/pinterest/callback'
   const env = { PUBLIC_URL: base, DATA_DIR: mkdtempSync(tmpdir() + '/hb-pins-'), APP_KEY: secret(),
-    PINTEREST_APP_ID: 'app', PINTEREST_APP_SECRET: 'secret', PINTEREST_ARCHIVE_URL: 'http://archive.test', ...overrides }
+    PINTEREST_DIRECT: 'true', PINTEREST_APP_ID: 'app', PINTEREST_APP_SECRET: 'secret', PINTEREST_ARCHIVE_URL: 'http://archive.test', ...overrides }
   const mock = { calls: [] }
   async function requestPinterest(url, options) {
     assert.equal(options.redirect, 'error')

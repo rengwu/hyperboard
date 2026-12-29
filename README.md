@@ -69,21 +69,23 @@ Open Settings from your account at the bottom of the sidebar.
 
 ## Sources
 
-Each connector is optional. GitHub, Raindrop, YouTube and Pinterest support direct connections. For other sources, set the server origins in `.env` without trailing slashes and restart. The URLs must be reachable from the Hyperboard process. In separate Docker Compose projects, use a reachable private origin or connect both services to a shared network.
+Each connector is optional. GitHub, Raindrop and YouTube support direct connections. Direct Pinterest sign-in is off by default. For other sources, set the server origins in `.env` without trailing slashes and restart. The URLs must be reachable from the Hyperboard process. In separate Docker Compose projects, use a reachable private origin or connect both services to a shared network.
 
 - **Linkding** uses `LINKDING_URL` and a Linkding API token. Enter the token under Settings → Add connection → Linkding. Hyperboard imports active and archived bookmarks and same-origin previews.
 - **X Archive** uses `ARCHIVE_URL` (for example `http://127.0.0.1:4311` for two local Node processes). Create a dashboard token in X Archive and paste it under Settings → Add connection → X Archive. Hyperboard mirrors posts and still previews. Silent video previews stream on demand. Original files and archive notes stay in X Archive.
 - **Cosmos Archive** uses `COSMOS_ARCHIVE_URL` (such as `http://127.0.0.1:4326` or `http://cosmos-archive:3000` on a shared Docker network). Create a read token in Cosmos Archive, then connect from Hyperboard Settings. The library imports metadata for unified search. Media streams through Hyperboard from the archive. With Local retention enabled, adding a personal tag or note stores a private copy of the media first. If the save later disappears, that annotated reference moves to Local. Removing the last annotation while still connected releases its copy. Sync status includes an expired-session warning. Run `npm run test:cosmos` with a sibling cosmos-archive checkout or set `COSMOS_ARCHIVE_DIR`.
-- **Pinterest Archive** uses `PINTEREST_ARCHIVE_URL` (for example `http://127.0.0.1:4312`). Create a read-only token in Pinterest Archive and paste it under Settings → Add connection → Pinterest Archive. OAuth credentials stay in the archive. Hyperboard pulls Pins, board names and still previews. Choose **Pinterest → All boards** to find a board. Review [Pinterest's API terms](https://developers.pinterest.com/terms/) before using live data. Local storage requires Pinterest's express prior written consent.
+- **Pinterest Archive** appears in Settings only when `PINTEREST_ARCHIVE_URL` is set (for example `http://127.0.0.1:4312`). It is likely affected by the [personal account restriction](docs/wiki/pinterest.md). Create a read-only token in Pinterest Archive and paste it under Settings → Add connection → Pinterest Archive. OAuth credentials stay in the archive. Hyperboard pulls Pins, board names and still previews. Choose **Pinterest → All boards** to find a board. Review [Pinterest's API terms](https://developers.pinterest.com/terms/) before using live data. Local storage requires Pinterest's express prior written consent.
 
 Sync runs every 900 seconds by default. Set `SYNC_SECONDS` to change it. Use Sync now in Settings for an immediate refresh. An incomplete Raindrop sync keeps the previous library intact.
 
 ### Pinterest sign-in
 
-Direct sign-in checks read access and shows live profile counts. It runs on demand, stores no Pins or boards and provides no agent access. The optional Pinterest Archive connector above has its own settings and data.
+Direct sign-in is off by default because Pinterest blocks apps registered from September 14, 2026 from reading personal accounts without special approval. See [Pinterest access](docs/wiki/pinterest.md) before turning it on.
+
+When enabled, it checks read access and shows live profile counts. It runs on demand, stores no Pins or boards and provides no agent access. The optional Pinterest Archive connector above has its own settings and data.
 
 1. In your [Pinterest app](https://developers.pinterest.com/apps/), register the exact callback. For the default local installation use `http://localhost:4310/pinterest/callback`, even when you open Hyperboard on `127.0.0.1`. For an HTTPS installation use `PUBLIC_URL` followed by `/pinterest/callback`.
-2. Set `PINTEREST_APP_ID` and `PINTEREST_APP_SECRET` in the private server environment and restart Hyperboard.
+2. Set `PINTEREST_DIRECT=true`, `PINTEREST_APP_ID` and `PINTEREST_APP_SECRET` in the private server environment and restart Hyperboard.
 3. Choose **Settings → Add connection → Pinterest**. Switch to the desired account on Pinterest first. Select **Continue with Pinterest**, approve the three read scopes, then **Continue to Hyperboard** in the same browser.
 4. Hyperboard saves encrypted credentials only after it can read your profile and list boards and Pins. A denied request leaves your previous account connected. Select **Check access** for fresh counts or **Change account** to repeat sign-in. **Disconnect** removes local credentials. You can revoke the app separately in Pinterest settings.
 

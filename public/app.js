@@ -609,7 +609,7 @@ $('saveViewEdit').onclick = e => {
 
 const pickerLabels = {
   myTag: 'My tags', linkdingTag: 'Linkding tags', raindropTag: 'Raindrop tags',
-  board: 'All boards', collection: 'All collections', folder: 'All folders',
+  board: 'All boards', collection: 'All collections', folder: 'Find folder',
 }
 const tagOrigins = { myTag: 'personal', linkdingTag: 'linkding', raindropTag: 'raindrop' }
 const picker = $('picker')
@@ -1295,8 +1295,41 @@ function showEmpty() {
   if (fresh) $('empty').onclick = openSettings
   icons()
 }
-// Above the feed: the Bin's explanation, or the open Raindrop folder's path and subfolders.
+// Raindrop folders sit above the bookmarks as cards. Searching or filtering shows only results.
+const foldersClosed = () => 'hbFoldersClosed.' + me.name
+function folderCards() {
+  const el = $('folders')
+  const browsing = !inSettings() && !inBin() && filters.source === 'raindrop' && !activeView?.rules.q &&
+    Object.keys(filters).every(k => ['source', 'folder', 'direct'].includes(k))
+  const kids = folderKids()
+  const cards = browsing ? kids.get(String(filters.folder || '')) || [] : []
+  el.hidden = !cards.length
+  if (!cards.length) return el.replaceChildren()
+  const closed = localStorage[foldersClosed()] === '1'
+  const card = f => {
+    const children = kids.get(String(f.id)) || []
+    const hint = children.length ? children.map(c => c.title).join(', ') : (f.titles || []).join(' · ')
+    return `<button class="folder-card" data-open="${esc(f.id)}"><span class="folder-name">${
+      icon(String(f.id) === '-1' ? 'inbox' : 'folder')}<span>${esc(f.title || 'Untitled')}</span><small>${compact(f.count)}</small></span>${
+      hint ? `<span class="folder-hint">${esc(hint)}</span>` : ''}</button>`
+  }
+  // One heading, usually Raindrop's default "Collections", tells you nothing.
+  const headings = new Set(cards.map(f => f.group).filter(Boolean)).size > 1
+  const groups = Map.groupBy(cards, f => headings ? String(f.group || '') : '')
+  el.innerHTML = `<h2><button id="toggleFolders" aria-expanded="${!closed}">${icon('chevron-right')}Folders <small>${cards.length}</small></button></h2>
+    ${closed ? '' : [...groups].map(([name, list]) => (name ? `<h3>${esc(name)}</h3>` : '') +
+      `<div class="folder-grid">${list.map(card).join('')}</div>`).join('')}`
+  el.querySelectorAll('[data-open]').forEach(b => (b.onclick = () => openFolder(b.dataset.open)))
+  $('toggleFolders').onclick = () => {
+    localStorage[foldersClosed()] = closed ? '' : '1'
+    folderCards()
+    $('toggleFolders').focus()
+  }
+  icons()
+}
+// Above the feed: the Bin's explanation, or the open Raindrop folder's path.
 function contextBar() {
+  folderCards()
   const el = $('context')
   const folder = filters.source === 'raindrop' && filters.folder ? String(filters.folder) : null
   const controls = own({ raindrop: ['folder', 'raindropTag'], linkding: ['linkdingTag'],
@@ -1330,23 +1363,12 @@ function contextBar() {
         ? `<span class="crumb" aria-current="page"><span>${esc(f?.title || 'Folder')}</span></span>`
         : `<button class="crumb" data-open="${esc(f.id)}"><span>${esc(f.title || 'Untitled')}</span></button>`,
     ).join(`<span class="sep" aria-hidden="true">${icon('chevron-right')}</span>`)
-  const kids = filters.direct ? folderKids().get(folder) || [] : []
-  el.innerHTML = `<div class="context-head">${pickers}<nav class="crumbs" aria-label="Folder path">${crumbs}
-    <button class="icon" data-open="" aria-label="Clear folder">${icon('x')}</button></nav><div class="segments" role="group" aria-label="Folder contents">${[
+  el.innerHTML = `<div class="context-head">${pickers}<nav class="crumbs" aria-label="Folder path"><button class="crumb" data-open="">All folders</button><span class="sep" aria-hidden="true">${icon('chevron-right')}</span>${crumbs}</nav><div class="segments" role="group" aria-label="Folder contents">${[
     ['', 'Include subfolders'],
     ['1', 'This folder only'],
   ]
     .map(([v, l]) => `<button data-direct="${v}" aria-pressed="${(filters.direct || '') === v}">${l}</button>`)
-    .join('')}</div></div>${
-    kids.length
-      ? `<div class="subfolders" role="list" aria-label="Subfolders">${kids
-          .map(
-            (f) =>
-              `<button class="subfolder" role="listitem" data-open="${esc(f.id)}">${icon('folder')}<span>${esc(f.title || 'Untitled')}</span><small class="muted">${compact(f.count)}</small></button>`,
-          )
-          .join('')}</div>`
-      : ''
-  }`
+    .join('')}</div></div>`
   el.querySelectorAll('[data-open]').forEach(
     (b) =>
       (b.onclick = () => {

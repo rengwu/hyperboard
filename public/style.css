@@ -2746,41 +2746,92 @@ button.crumb:hover {
   width: 12px;
   height: 12px;
 }
-.subfolders {
+.folder-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(180px, 100%), 1fr));
-  gap: var(--space-2);
+  grid-template-columns: repeat(auto-fill, minmax(min(190px, 100%), 1fr));
+  gap: var(--space-3);
 }
-.subfolder {
-  display: flex;
+#folders {
+  margin-bottom: var(--space-5);
+}
+#folders h2,
+#folders h3 {
+  margin: 0 0 var(--space-2);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+#folders h3 {
+  margin-top: var(--space-4);
+}
+#toggleFolders {
+  display: inline-flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 6px;
+  min-height: 28px;
+  margin-left: -4px;
+  padding: 0 6px 0 4px;
+  border-radius: 6px;
+}
+#toggleFolders:hover {
+  background: var(--fill);
+  color: var(--ink);
+}
+#toggleFolders svg {
+  width: 13px;
+  height: 13px;
+  transition: transform 120ms var(--ease-out);
+}
+#toggleFolders[aria-expanded='true'] svg {
+  transform: rotate(90deg);
+}
+.folder-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
   min-width: 0;
-  height: 40px;
-  padding: 0 var(--space-3);
-  border-radius: var(--radius-control);
-  box-shadow: inset 0 0 0 1px var(--line);
+  min-height: 84px;
+  padding: var(--space-3) 14px;
+  border-radius: 10px;
+  background: var(--fill);
   text-align: left;
   transition: background-color 120ms var(--ease-out);
 }
-.subfolder:hover {
-  background: var(--fill);
+.folder-card:hover {
+  background: var(--fill-strong);
 }
-.subfolder svg {
+.folder-name {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  font-weight: 500;
+}
+.folder-name svg {
+  flex: none;
   width: 15px;
   height: 15px;
   color: var(--muted);
 }
-.subfolder span {
+.folder-name span {
   flex: 1;
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.subfolder small {
-  flex: none;
-  font-size: 11px;
+.folder-card small,
+.folder-hint {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 400;
+}
+.folder-hint {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 .context .notice b {
   color: var(--ink);
@@ -3146,8 +3197,15 @@ article.bin .desc {
   .crumb {
     max-width: 140px;
   }
-  .subfolders {
+  .folder-grid {
     grid-template-columns: repeat(auto-fill, minmax(min(140px, 100%), 1fr));
+    gap: var(--space-2);
+  }
+  .folder-card {
+    min-height: 44px;
+  }
+  .folder-hint {
+    display: none;
   }
 }
 @media (hover: none) {

@@ -45,7 +45,11 @@ Direct [Pinterest sign-in](pinterest.md) checks access. The Pinterest source in 
 
 **My tags** opens a searchable list of tags you added in Hyperboard. Linkding and Raindrop each have a separate tag picker above their results. GitHub topics stay with repositories. Two tags with the same spelling can have different origins. Opening Pinterest with a personal /design tag active shows only the Pins you tagged.
 
-Search the Raindrop folder tree by name or path. Matching paths distinguish folders with the same name. **Include subfolders** is the initial setting. Hyperboard remembers the last choice for that user on the device. **This folder only** shows direct saves and shortcuts to child folders.
+Raindrop folders appear as cards above the bookmarks. Each card shows its subfolders or its two newest bookmarks. Open cards to go deeper and use the path to go back. Collapse **Folders** to keep bookmarks at the top. Hyperboard remembers this for that user on the device. Cards are hidden while searching or filtering.
+
+Cards were chosen over a chip row, path menus and columns in a prototype review on December 30, 2026. Previous and next folder buttons were left out as unnecessary.
+
+Use **Find folder** to search the Raindrop folder tree by name or path. Matching paths distinguish folders with the same name. **Include subfolders** is the initial setting. Hyperboard remembers the last choice for that user on the device. **This folder only** shows direct saves.
 
 ## Verification
 

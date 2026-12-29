@@ -287,7 +287,7 @@ export function folderList(s, owner) {
   const folders = s.all(
     'SELECT id,parent,title,heading AS "group",0 direct,0 count FROM raindrop_folders WHERE owner=? ORDER BY position',
     owner,
-  )
+  ).map((f) => ({ ...f, titles: [] }))
   const byId = new Map(folders.map((f) => [f.id, f]))
   for (const row of s.all(
     `SELECT json_extract(payload,'$.folder') folder,count(*) n FROM items WHERE owner=?
@@ -299,5 +299,15 @@ export function folderList(s, owner) {
     f.direct = row.n
     for (let n = f; n; n = byId.get(n.parent)) n.count += row.n
   }
+  // The newest titles hint at what a folder card holds.
+  for (const row of s.all(
+    `SELECT folder,title FROM (
+       SELECT json_extract(payload,'$.folder') folder,json_extract(payload,'$.title') title,
+         row_number() OVER (PARTITION BY json_extract(payload,'$.folder') ORDER BY stamp DESC,id DESC) n
+       FROM items WHERE owner=? AND source='raindrop' AND removed=0 AND hidden=0)
+     WHERE n<=2 ORDER BY folder,n`,
+    owner,
+  ))
+    byId.get(row.folder)?.titles.push(row.title)
   return folders
 }

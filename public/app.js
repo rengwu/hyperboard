@@ -12,7 +12,7 @@ const sourceIcon = (source) =>
     : source === 'github'
       ? ghLogo
       : icon(own(sourceIcons, source) || 'link-2')
-const sourceIcons = { pinterest: 'pin', cosmos: 'orbit', local: 'hard-drive', raindrop: 'droplet', bin: 'trash-2' }
+const sourceIcons = { youtube: 'youtube', pinterestDirect: 'pin', pinterest: 'pin', cosmos: 'orbit', local: 'hard-drive', raindrop: 'droplet', bin: 'trash-2' }
 // Lookups keyed by untrusted strings ignore inherited properties.
 const own = (map, key) => (Object.hasOwn(map, String(key)) ? map[key] : undefined)
 const url = (u) => (/^https?:\/\//i.test(u) ? esc(u) : '#')
@@ -50,12 +50,14 @@ function applyTheme() {
 applyTheme()
 
 const modal = $('dialog'),
+  drawer = $('settingsDrawer'),
   panel = $('panel'),
   pop = $('filters')
-// Sidebar entries describe a view; the source tabs, media and search refine it.
-const viewKeys = ['kind', 'tag', 'author', 'hidden', 'board', 'collection', 'folder']
+
 let me,
-  filters = readFilters(),
+  activeView,
+  editingView,
+  filters = {},
   cursor,
   seq = 0,
   timer,
@@ -130,8 +132,10 @@ const sourceNames = {
   linkding: 'Linkding',
   x: 'X',
   pinterest: 'Pinterest',
+  pinterestDirect: 'Pinterest',
   cosmos: 'Cosmos',
   github: 'GitHub Stars',
+  youtube: 'YouTube',
   raindrop: 'Raindrop',
   local: 'Local',
 }
@@ -158,7 +162,8 @@ const saveExpanded = () => {
     sessionStorage.hbFolders = JSON.stringify([...expanded])
   } catch {}
 }
-const folderById = (id) => folders?.find((f) => String(f.id) === String(id))
+const folderIndex = new Map()
+const folderById = (id) => folderIndex.get(String(id))
 // The folder and its ancestors, root first. Guards against cycles.
 function folderChain(id) {
   const chain = []
@@ -193,6 +198,8 @@ async function loadFolders(force) {
     const result = await api('/raindrop/folders')
     if (!result) return
     folders = Array.isArray(result.folders) ? result.folders : []
+    folderIndex.clear()
+    for (const f of folders) folderIndex.set(String(f.id), f)
   } catch {
     // Keep the last tree. The next refresh tries again.
     foldersFor = 'failed'
@@ -207,7 +214,8 @@ async function loadFolders(force) {
   rail()
   if (!inSettings()) {
     // The folder name may only be known now. Leave the search field alone.
-    $('heading').textContent = nameOf(filters)
+    if (picker.matches(':popover-open') && picker.dataset.key === 'folder') setFolderOptions()
+    header(false)
     contextBar()
     // An empty folder view may have been drawn before the tree said whether the folder exists.
     if (filters.folder && emptyFor === seq) showEmpty()
@@ -222,6 +230,7 @@ function folderState() {
 }
 const resetFolders = () => {
   folders = null
+  folderIndex.clear()
   foldersFor = undefined
 }
 const future = (t) => {
@@ -237,14 +246,45 @@ const future = (t) => {
   return 'in a moment'
 }
 
-function readFilters() {
+// The URL identifies a saved view and carries only temporary refinements.
+// The saved query is applied at search time and never fills the search input.
+function readLocation() {
   const params = new URLSearchParams(location.search)
-  return Object.fromEntries(
-    // Repository filters are listed inline: this runs before later constants are initialized.
-    ['q', 'media', 'kind', 'source', 'author', 'tag', 'hidden', 'board', 'collection', 'language', 'topic', 'repoArchived', 'folder', 'direct', 'favorite']
-      .filter((k) => params.has(k))
-      .map((k) => [k, params.get(k).slice(0, 300)]),
-  )
+  editingView = me.views.find(v => v.id === history.state?.editId)
+  const id = params.get('view')
+  const view = id && me.views.find(v => v.id === id)
+  activeView = view ? { id, name: view.name, rules: JSON.parse(view.filters) } : null
+  if (id && !view) {
+    params.delete('view')
+    history.replaceState(history.state, '', location.pathname + (params.size ? '?' + params : ''))
+    notify('This saved view is no longer available.')
+  }
+  filters = {}
+  for (const key of ['q', 'content', 'myTag', 'linkdingTag', 'raindropTag', 'media', 'kind', 'source', 'author',
+    'tag', 'hidden', 'playlist', 'youtubeLiked', 'board', 'collection', ...repoFilterKeys, 'folder', 'direct', 'favorite']) {
+    const saved = key === 'q' ? '' : activeView?.rules[key]
+    const value = params.get(key) ?? saved
+    if (value) filters[key] = value.slice(0, 300)
+  }
+}
+function rulesToSave(current) {
+  const query = activeView?.rules.q
+  if (!query) return current
+  return { ...current, q: current.q ? query + ' ' + current.q : query }
+}
+function viewRoute(next) {
+  if (!activeView) return next
+  const { id, rules } = activeView
+  const route = { view: id }
+  for (const key of new Set([...Object.keys(rules), ...Object.keys(next)])) {
+    if (key === 'cursor' || key === 'limit') continue
+    const saved = key === 'q' ? '' : rules[key] || ''
+    if ((next[key] || '') !== saved) route[key] = next[key] || ''
+  }
+  return route
+}
+function refine(next, options) {
+  go(viewRoute(next), options)
 }
 async function api(path, data) {
   const r = await fetch(
@@ -263,6 +303,7 @@ async function api(path, data) {
 }
 function signin() {
   setPreview(null)
+  drawer.close()
   modal.close()
   $('shell').hidden = true
   $('login').hidden = false
@@ -283,10 +324,12 @@ window.onunhandledrejection = (e) => {
   else notify(e.reason.message)
 }
 function notify(t) {
-  $('toast').hidden = false
-  $('toast').textContent = t
+  const message = drawer.open ? $('drawerMessage') : $('toast')
+  $('toast').hidden = true
+  message.hidden = false
+  message.textContent = t
   clearTimeout(timer)
-  timer = setTimeout(() => ($('toast').hidden = true), 3500)
+  timer = setTimeout(() => (message.hidden = true), 3500)
 }
 function open() {
   setPreview(null)
@@ -318,31 +361,74 @@ modal.addEventListener('close', () => {
     if (!modal.open) modal.replaceChildren()
   }, 200)
 })
+// Sources combine by union. Scope controls below the type row restrict their own source.
+const sourceOrder = ['linkding', 'x', 'pinterest', 'cosmos', 'raindrop', 'github', 'youtube', 'local']
+const sourceKeys = {
+  linkding: ['linkdingTag'], raindrop: ['raindropTag', 'folder', 'direct', 'favorite'],
+  pinterest: ['board'], cosmos: ['collection'], github: repoFilterKeys, youtube: ['playlist', 'youtubeLiked'],
+}
+const contentTypes = [
+  ['link', 'Links', 'link-2'], ['post', 'Posts', 'file-text'], ['image', 'Images', 'image'],
+  ['video', 'Videos', 'play'], ['repo', 'Repositories', 'square-code'],
+]
+const capabilities = {
+  linkding: ['link'], raindrop: ['link'], x: ['post', 'image', 'video'],
+  pinterest: ['image'], cosmos: ['image', 'video'], github: ['repo'], youtube: ['video'],
+}
+const sourceList = (f = filters) => f.source ? f.source.split(',') : []
+const includesSource = (key) => !filters.source || sourceList().includes(key)
+function availableSources() {
+  return sourceOrder.filter(key => sourceList().includes(key) ||
+    me.sources.some(c => c.source === key) || me.counts.some(c => c.source === key))
+}
+function typesFor(keys) {
+  const origins = keys.includes('local') ? keys.concat(me.localOrigins || []) : keys
+  const allowed = new Set(origins.flatMap(key => own(capabilities, key) || []))
+  return contentTypes.filter(([key]) => allowed.has(key))
+}
 function nameOf(f) {
   if (f.source === 'bin') return 'Bin'
-  return f.hidden === '1'
-    ? 'Hidden'
-    : me.boards?.find(b => b.id === f.board)?.name ||
-        me.collections?.find((c) => c.id === f.collection)?.name ||
-        (f.folder ? folderById(f.folder)?.title || 'Raindrop folder' : '') ||
-        f.tag ||
-        f.author ||
-        { like: 'Likes', bookmark: 'Bookmarks', archived: 'Archived', star: 'Stars' }[f.kind] ||
-        (f.favorite === '1' ? 'Favorites' : '') ||
-        'All references'
+  const names = sourceList(f).map(originName)
+  return names.join(' + ') || f.myTag || f.tag || f.author || 'All references'
 }
-const norm = (f) => JSON.stringify(Object.entries(f).filter(([, v]) => v).sort())
-// The Bin is its own view, so its source counts toward the sidebar scope.
-const scope = (f) =>
-  norm(Object.fromEntries(Object.entries(f).filter(([k, v]) => viewKeys.includes(k) || (k === 'source' && v === 'bin'))))
-function openFolder(id) {
-  const next = { source: 'raindrop', folder: String(id) }
-  if (filters.source === 'raindrop') {
-    if (filters.direct) next.direct = '1'
-    if (filters.favorite) next.favorite = '1'
+let sourceAnchor, combining = false
+const directPreference = () => 'hbDirect.' + me.name
+function chooseSource(key, event) {
+  const order = availableSources()
+  const current = new Set(inBin() ? [] : sourceList())
+  let keys
+  if (event.shiftKey && current.size) {
+    const a = order.indexOf(current.has(sourceAnchor) ? sourceAnchor : [...current][0])
+    const b = order.indexOf(key)
+    keys = order.slice(Math.min(a, b), Math.max(a, b) + 1)
+  } else {
+    if (event.metaKey || event.ctrlKey || combining) {
+      if (current.has(key)) current.delete(key)
+      else current.add(key)
+      keys = order.filter(k => current.has(k))
+    } else keys = [key]
+    sourceAnchor = key
   }
-  go(next)
+  const next = inBin() ? {} : currentQuery()
+  for (const [source, fields] of Object.entries(sourceKeys))
+    if (!keys.includes(source)) for (const field of fields) delete next[field]
+  if (next.kind && !keys.includes(next.kind === 'archived' ? 'linkding' : 'x')) delete next.kind
+  if (keys.length) next.source = keys.join(',')
+  else delete next.source
+  const types = typesFor(keys.length ? keys : order)
+  if (types.length < 2 || !types.some(([type]) => type === next.content)) delete next.content
+  go(next, { keepRail: combining })
+  if (!mobile.matches || combining)
+    $('rail').querySelector(`[data-tab="${key}"]`)?.focus({ preventScroll: true })
 }
+function openFolder(id) {
+  const next = filters.source === 'raindrop' ? currentQuery() : { source: 'raindrop' }
+  next.folder = String(id)
+  if (!filters.folder && localStorage[directPreference()] === '1') next.direct = '1'
+  if (filters.source === 'raindrop') refine(next)
+  else go(next)
+}
+
 // Raindrop folders as a collapsible tree. Group headings and empty folders are kept.
 function folderTree() {
   if (!folders?.length) return ''
@@ -363,7 +449,7 @@ function folderTree() {
     const open = expanded.has(id)
     const on = current === id
     const title = String(f.title || 'Untitled')
-    // The CSP blocks style attributes; rail() sets --depth from data-depth.
+
     return `<div class="tree-row" data-depth="${Math.min(depth, 6)}">${
       children.length
         ? `<button class="twist" data-twist="${esc(id)}" aria-expanded="${open}" aria-label="${open ? 'Collapse' : 'Expand'} ${esc(title)}">${icon('chevron-right')}</button>`
@@ -379,175 +465,395 @@ function folderTree() {
     if (!g) groups.push((g = { name, items: [] }))
     g.items.push(f)
   }
-  return (
-    `<div class="group">Raindrop</div>` +
-    groups
-      .map((g) => (g.name ? `<div class="subgroup">${esc(g.name)}</div>` : '') + g.items.map((f) => row(f, 0)).join(''))
-      .join('')
-  )
+  return groups
+    .map((g) => (g.name ? `<div class="subgroup">${esc(g.name)}</div>` : '') + g.items.map((f) => row(f, 0)).join(''))
+    .join('')
 }
 function rail() {
-  const views = me.views.map((v) => ({ name: v.name, f: JSON.parse(v.filters) }))
-  const boards = me.boards || []
-  const boardFilter = b => ({ source: 'pinterest', board: b.id })
-  const collections = me.collections || []
-  const collectionFilter = (c) => ({ source: 'cosmos', collection: c.id })
   if (raindropSource() && foldersFor === undefined) loadFolders()
-  const folderFilter = (f) => ({ source: 'raindrop', folder: String(f.id) })
-  const bin = Number(me.binCount || 0)
-  const builtIn = [{}, ...boards.map(boardFilter), ...collections.map(collectionFilter), ...(raindropSource() ? folders || [] : []).map(folderFilter), { kind: 'bookmark' }, { kind: 'like' }, { source: 'bin' }, ...me.tags.map((t) => ({ tag: t.tag }))]
-  // A saved view is only highlighted when no built-in entry describes the same filters.
-  const view =
-    inSettings() || builtIn.some((f) => norm(f) === norm(filters))
-      ? null
-      : views.find((v) => norm(v.f) === norm(filters))
-  const current = inSettings() ? null : scope(filters)
-  const nav = (symbol, label, f, saved, n) => {
-    const on = saved ? view?.name === label : !view && scope(f) === current
-    return `<button class="nav${on ? ' on' : ''}" data-nav="${esc(JSON.stringify(f))}"${on ? ' aria-current="page"' : ''}>${icon(symbol)}<span>${esc(label)}</span>${n ? `<small class="count">${compact(n)}</small>` : ''}</button>`
-  }
+  const browsing = !inSettings() && !inBin()
+  const view = browsing && (activeView || editingView)
+  const keys = availableSources()
+  const nav = (symbol, label, f, on, n) =>
+    `<button class="nav${on ? ' on' : ''}" data-nav="${esc(JSON.stringify(f))}"${on ? ' aria-current="page"' : ''} title="${esc(label)}">${icon(symbol)}<span>${esc(label)}</span>${n ? `<small class="count">${compact(n)}</small>` : ''}</button>`
+  const rows = keys.map(key => {
+    const on = browsing && sourceList().includes(key)
+    const restrictions = (sourceKeys[key] || []).filter(k => k !== 'direct' && filters[k]).map(chipLabel)
+    if (filters.kind && key === (filters.kind === 'archived' ? 'linkding' : 'x')) restrictions.push(chipLabel('kind'))
+    const detail = on && restrictions.length ? restrictions.join(', ') : ''
+    const title = detail || 'Click to open · ⌘/Ctrl-click to combine · Shift-click for a range'
+    return `<button class="nav${on ? ' on' : ''}" data-tab="${key}" aria-pressed="${on}" title="${esc(title)}">
+      ${sourceIcon(key)}<span>${sourceNames[key]}</span>${detail ? `<i class="limited" role="img" aria-label="Filtered by ${esc(detail)}"></i>` : ''}</button>`
+  }).join('')
   $('rail').innerHTML =
     `<div class="brand">${mark()}<span>${product()}</span><button class="icon collapse" aria-label="Close sidebar" title="Close sidebar">${icon('panel-left')}</button></div>` +
-    nav('layout-grid', nameOf({}), {}) +
-    nav('bookmark', 'Bookmarks', { kind: 'bookmark' }) +
-    nav('heart', 'Likes', { kind: 'like' }) +
-    (bin || inBin() ? nav('trash-2', 'Bin', { source: 'bin' }, false, bin) : '') +
-    (views.length
-      ? '<div class="group">Saved views</div>' + views.map((v) => nav('folder', v.name, v.f, true)).join('')
-      : '') +
-    (boards.length
-      ? '<div class="group">Pinterest boards</div>' +
-        boards.map(b => nav('panels-top-left', b.name, boardFilter(b))).join('')
-      : '') +
-    (collections.length
-      ? '<div class="group">Cosmos collections</div>' +
-        collections.map((c) => nav(c.private ? 'lock' : 'library', c.name, collectionFilter(c))).join('')
-      : '') +
-    (raindropSource() ? folderTree() : '') +
-    (me.tags.length
-      ? '<div class="group">Tags</div>' + me.tags.map((t) => nav('hash', t.tag, { tag: t.tag })).join('')
-      : '') +
+    nav('layout-grid', 'All references', {}, browsing && !view && !filters.source && !filters.myTag) +
+    `<button class="nav${browsing && filters.myTag ? ' on' : ''}" data-picker="myTag" popovertarget="picker" aria-haspopup="dialog">${icon('hash')}<span>My tags</span>${icon('chevron-down')}</button>` +
+    (keys.length ? `<div class="group">Sources${keys.length > 1 ? `<button id="combine" aria-pressed="${combining}" title="Select multiple sources">${combining ? 'Done' : 'Select'}</button>` : ''}</div>${rows}` : '') +
+    (me.views.length ? '<div class="group">Saved views</div>' +
+      me.views.map(v => `<div class="saved-view" data-saved-id="${esc(v.id)}">
+        ${nav('bookmark', v.name, { view: v.id }, view?.id === v.id)}
+        <button class="icon view-actions" aria-label="Actions for ${esc(v.name)}" aria-haspopup="menu"
+          aria-controls="viewMenu" aria-expanded="false">${icon('ellipsis')}</button></div>`).join('') : '') +
+    (me.binCount || inBin() ? nav('trash-2', 'Bin', { source: 'bin' }, !inSettings() && inBin(), me.binCount) : '') +
     `<div class="account">${cosmosExpired() && !inSettings() ? `<button class="nav" id="reconnect" title="${esc(cosmosSource().message)}" aria-label="${esc(cosmosSource().message)}">${icon('orbit')}<span>Cosmos session expired</span></button>` : ''}${raindropAttention() && !inSettings() ? `<button class="nav attention" id="reconnectRaindrop" title="${esc(raindropSource().message)}" aria-label="Reconnect Raindrop. ${esc(raindropSource().message)}">${icon('droplet')}<span>Reconnect Raindrop</span></button>` : ''}${githubAttention() && !inSettings() ? `<button class="nav attention" id="renewGithub" title="${esc(githubSource().message)}" aria-label="Renew GitHub token. ${esc(githubSource().message)}">${ghLogo}<span>Renew GitHub token</span></button>` : ''}<button class="nav${inSettings() ? ' on' : ''}" id="account" title="Settings" aria-label="Settings"><b class="avatar">${esc(me.name.slice(0, 1).toUpperCase())}</b><span>${esc(me.name)}</span></button></div>`
-  $('rail')
-    .querySelectorAll('.tree-row[data-depth]')
-    .forEach((r) => r.style.setProperty('--depth', r.dataset.depth))
-  $('rail')
-    .querySelectorAll('[data-nav]')
-    .forEach((b) => (b.onclick = () => go(JSON.parse(b.dataset.nav))))
-  $('rail')
-    .querySelectorAll('[data-folder]')
-    .forEach((b) => (b.onclick = () => openFolder(b.dataset.folder)))
-  $('rail')
-    .querySelectorAll('[data-twist]')
-    .forEach(
-      (b) =>
-        (b.onclick = () => {
-          const id = b.dataset.twist
-          if (expanded.has(id)) expanded.delete(id)
-          else expanded.add(id)
-          saveExpanded()
-          rail()
-          $('rail').querySelector(`[data-twist="${CSS.escape(id)}"]`)?.focus()
-        }),
-    )
+  $('rail').querySelectorAll('[data-nav]').forEach(b => b.onclick = () => go(JSON.parse(b.dataset.nav)))
+  $('rail').querySelectorAll('[data-tab]').forEach(b => b.onclick = e => chooseSource(b.dataset.tab, e))
+  if ($('combine')) $('combine').onclick = () => setCombining(!combining)
   $('account').onclick = openSettings
-  if ($('reconnect')) $('reconnect').onclick = openSettings
-  if ($('reconnectRaindrop')) $('reconnectRaindrop').onclick = openSettings
+  if ($('reconnect')) $('reconnect').onclick = () => openSettings().then(() => openDrawer('cosmos'))
+  if ($('reconnectRaindrop')) $('reconnectRaindrop').onclick = () => openSettings().then(() => openDrawer('raindrop'))
   if ($('renewGithub')) $('renewGithub').onclick = renewGithub
   $('rail').querySelector('.collapse').onclick = toggleRail
   icons()
 }
-function header(preferences) {
-  $('heading').textContent = preferences ? 'Settings' : nameOf(filters)
-  const tabs = $('segments')
-  const bin = !preferences && inBin()
-  tabs.hidden = preferences || bin
-  if (!tabs.hidden) {
-    tabs.innerHTML = [
-      ['', 'All'],
-      ['linkding', 'Links'],
-      ['x', 'Posts'],
-      ...(me.sources.some(s => s.source === 'pinterest') ? [['pinterest', 'Pins']] : []),
-      ...(me.sources.some(s => s.source === 'cosmos') ? [['cosmos', 'Cosmos']] : []),
-      ...(raindropSource() || me.counts?.some?.((c) => c.source === 'raindrop') ? [['raindrop', 'Raindrop']] : []),
-      ...(hasStars() ? [['github', 'Stars']] : []),
-      ...(me.counts?.some?.((c) => c.source === 'local') ? [['local', 'Local']] : []),
-    ]
-      .map(([v, l]) => `<button data-tab="${v}" aria-pressed="${(filters.source || '') === v}">${l}</button>`)
-      .join('')
-    tabs
-      .querySelectorAll('button')
-      .forEach((b) => (b.onclick = () => changeFilter('source', b.dataset.tab)))
-  }
-  document.querySelector('.search').hidden = preferences
-  $('search').setAttribute('aria-label', bin ? 'Search the Bin' : 'Search')
-  $('filter').hidden = preferences || bin
-  $('filter').classList.toggle(
-    'active',
-    !!(filters.media || filters.hidden || filters.kind === 'archived' || filters.favorite || repoFilterKeys.some((k) => filters[k])),
-  )
-  $('search').value = filters.q || ''
-  chips(preferences)
+const viewMenu = $('viewMenu')
+let viewTrigger
+// Some browsers dispatch contextmenu before pointerup. Native light dismissal
+// would immediately close the menu on that same right click.
+function closeViewMenu() {
+  if (viewMenu.matches(':popover-open')) viewMenu.hidePopover()
 }
-const archiveLabel = { 1: 'Archived repositories', 0: 'Active repositories' }
-// Removable chips for the repository refinements, so they stay visible outside the menu.
-const chipKeys = [...repoFilterKeys, 'favorite']
-function chips(preferences) {
-  const el = $('chips')
-  const active = preferences || inBin() ? [] : chipKeys.filter((k) => filters[k])
-  el.hidden = !active.length
-  if (!active.length) return el.replaceChildren()
-  const text = (k) =>
-    k === 'favorite'
-      ? ['star', 'Favorites']
-      : k === 'language'
-      ? ['code', filters.language]
-      : k === 'topic'
-        ? ['hash', filters.topic]
-        : ['archive', archiveLabel[filters.repoArchived] || 'Archive status']
-  el.innerHTML =
-    active
-      .map((k) => {
-        const [symbol, label] = text(k)
-        return `<button class="chip" data-clear="${k}" aria-label="Remove filter ${esc(label)}" title="Remove filter">${icon(symbol)}<span>${esc(label)}</span>${icon('x')}</button>`
-      })
-      .join('') +
-    (active.length > 1 ? `<button class="chip plain" data-clear="all">Clear</button>` : '')
-  el.querySelectorAll('[data-clear]').forEach(
-    (b) =>
-      (b.onclick = () => {
-        const next = { ...filters }
-        for (const k of b.dataset.clear === 'all' ? chipKeys : [b.dataset.clear]) delete next[k]
-        go(next)
-        // Keep keyboard users in the toolbar when one chip remains.
-        requestAnimationFrame(() => ($('chips').querySelector('button') || $('filter')).focus())
-      }),
-  )
+document.addEventListener('pointerdown', e => {
+  if (!viewMenu.contains(e.target)) closeViewMenu()
+}, true)
+addEventListener('resize', closeViewMenu)
+$('rail').addEventListener('scroll', closeViewMenu)
+function openViewMenu(row, trigger, event) {
+  closeViewMenu()
+  pop.hidePopover()
+  picker.hidePopover()
+  viewTrigger = trigger
+  viewMenu.dataset.id = row.dataset.savedId
+  row.querySelector('.view-actions').setAttribute('aria-expanded', 'true')
+  viewMenu.showPopover()
+  if (event && (event.clientX || event.clientY)) {
+    const left = Math.min(event.clientX, innerWidth - viewMenu.offsetWidth - 8)
+    const top = Math.min(event.clientY, innerHeight - viewMenu.offsetHeight - 8)
+    viewMenu.style.left = Math.max(8, left) + 'px'
+    viewMenu.style.top = Math.max(8, top) + 'px'
+  } else positionMenu(viewMenu, trigger)
+  viewMenu.querySelector('button').focus({ preventScroll: true })
+}
+$('rail').addEventListener('contextmenu', e => {
+  const row = e.target.closest('.saved-view')
+  if (!row) return
+  e.preventDefault()
+  openViewMenu(row, row.querySelector('.nav'), e)
+})
+$('rail').addEventListener('click', e => {
+  const trigger = e.target.closest('.view-actions')
+  if (trigger) openViewMenu(trigger.closest('.saved-view'), trigger)
+})
+$('rail').addEventListener('keydown', e => {
+  const row = e.target.closest('.saved-view')
+  if (!row || (e.key !== 'ContextMenu' && !(e.shiftKey && e.key === 'F10'))) return
+  e.preventDefault()
+  openViewMenu(row, e.target)
+})
+viewMenu.onbeforetoggle = e => {
+  if (e.newState === 'closed')
+    viewTrigger?.closest('.saved-view')?.querySelector('.view-actions').setAttribute('aria-expanded', 'false')
+}
+viewMenu.onkeydown = e => {
+  const items = [...viewMenu.querySelectorAll('button')]
+  const i = items.indexOf(document.activeElement)
+  const index = { ArrowDown: i + 1, ArrowUp: i - 1, Home: 0, End: items.length - 1 }[e.key]
+  if (e.key === 'Escape' || e.key === 'Tab') {
+    e.stopPropagation()
+    if (e.key === 'Escape') e.preventDefault()
+    viewMenu.hidePopover()
+    viewTrigger.focus({ preventScroll: true })
+  } else if (typeof index === 'number') {
+    e.preventDefault()
+    items[(index + items.length) % items.length].focus()
+  }
+}
+viewMenu.onclick = e => {
+  const action = e.target.closest('button')?.dataset.action
+  if (!action) return
+  const view = me.views.find(v => v.id === viewMenu.dataset.id)
+  viewMenu.hidePopover()
+  if (!view) return
+  if (action === 'delete') return deleteView(view)
+  if (action === 'edit') {
+    go(JSON.parse(view.filters), { editId: view.id })
+    $('search').focus()
+    return
+  }
+  ask('Rename saved view', 'View name', async name => {
+    if (await api('/view/update', { id: view.id, name })) await refresh()
+  })
+  const input = $('ask').querySelector('input')
+  input.value = view.name
+  input.select()
+}
+function deleteView(view) {
+  confirmSetting(`Delete “${view.name}”?`, 'Your saved items will stay in the library.', 'Delete', async () => {
+    if (!await api('/view', { id: view.id })) return
+    if (activeView?.id === view.id || editingView?.id === view.id)
+      history.replaceState({}, '', inSettings() ? '?page=settings' : location.pathname)
+    await refresh()
+  })
+}
+$('cancelViewEdit').onclick = () => history.back()
+$('saveViewEdit').onclick = e => {
+  const id = editingView.id
+  const draft = currentQuery()
+  busy(e.currentTarget, async () => {
+    if (!await api('/view/update', { id, filters: draft })) return
+    me = await api('/me?tags=0')
+    if (me && editingView?.id === id) go({ view: id }, { replace: true })
+  }, null)
+}
+
+const pickerLabels = {
+  myTag: 'My tags', linkdingTag: 'Linkding tags', raindropTag: 'Raindrop tags',
+  board: 'All boards', collection: 'All collections', folder: 'All folders',
+}
+const tagOrigins = { myTag: 'personal', linkdingTag: 'linkding', raindropTag: 'raindrop' }
+const picker = $('picker')
+let pickerButton, pickerItems = []
+function pickerOptions() {
+  const key = picker.dataset.key
+  const q = $('find').value.trim().toLowerCase()
+  const tree = key === 'folder'
+  const list = $('options')
+  if (tree && !folders && foldersFor === 'failed') {
+    list.innerHTML = '<p>Couldn’t load folders. Reopen to retry.</p>'
+  } else if (tree && !q && folders?.length) {
+    list.innerHTML = folderTree()
+    for (const row of list.querySelectorAll('[data-depth]')) row.style.setProperty('--depth', row.dataset.depth)
+  } else {
+    const matches = pickerItems.filter(item => (item.path || item.name).toLowerCase().includes(q))
+    const empty = q ? 'No matches' : tree && foldersBusy ? 'Loading folders…' :
+      key === 'myTag' ? 'Tags you add to items in Hyperboard appear here.' : 'Nothing here yet'
+    list.innerHTML = matches.map(item => {
+      const active = filters[key] === item.id
+      return `<button class="nav${active ? ' on' : ''}" data-option="${esc(item.id)}" aria-pressed="${active}">
+        ${icon(tree ? 'folder' : item.private ? 'lock' : tagOrigins[key] ? 'hash' : 'library')}
+        <span>${esc(item.name)}${item.path ? `<small>${esc(item.path)}</small>` : ''}</span>
+        ${item.n != null ? `<small class="count">${count(item.n)}</small>` : ''}</button>`
+    }).join('') || `<p class="muted">${empty}</p>`
+  }
   icons()
 }
-// Repository filters appear where GitHub items can match, and whenever one is active.
-const showRepoFilters = () =>
-  repoFilterKeys.some((k) => filters[k]) ||
-  ((!filters.source || filters.source === 'github' || filters.source === 'local') &&
-    (hasStars() || !!me.github?.languages?.length || !!me.github?.topics?.length))
-// Raindrop favorites combine with every other filter where Raindrop items can match.
-const showFavorites = () =>
-  !!filters.favorite ||
-  ((!filters.source || filters.source === 'raindrop' || filters.source === 'local') &&
-    (!!raindropSource() || !!me.counts?.some?.((c) => c.source === 'raindrop')))
+function setFolderOptions() {
+  pickerItems = (folders || []).map(f => ({
+    id: String(f.id), name: f.title, path: folderChain(f.id).map(node => node.title).join(' › '), n: f.count,
+  }))
+  pickerOptions()
+}
+function positionMenu(el, button) {
+  const r = button.getBoundingClientRect()
+  const width = el.offsetWidth
+  const edge = el === pop ? r.right - width : r.left
+  el.style.left = Math.max(8, Math.min(innerWidth - width - 8, edge)) + 'px'
+  const top = Math.max(8, Math.min(r.bottom + 6, innerHeight - el.offsetHeight - 8))
+  el.style.top = top + 'px'
+}
+async function openPicker(button) {
+  const key = button.dataset.picker
+  if (picker.matches(':popover-open')) {
+    picker.hidePopover()
+    if (pickerButton === button) return
+  }
+  pickerButton = button
+  picker.dataset.key = key
+  const title = pickerLabels[key]
+  $('pickerTitle').textContent = title
+  $('find').value = ''
+  $('find').placeholder = {
+    folder: 'Find folders by name or path', board: 'Find a board', collection: 'Find a collection',
+    myTag: 'Find a personal tag', linkdingTag: 'Find a Linkding tag', raindropTag: 'Find a Raindrop tag',
+  }[key]
+  $('options').innerHTML = '<p class="muted">Loading…</p>'
+  pickerItems = []
+  if (key === 'folder') {
+    if (foldersFor === 'failed') loadFolders(true)
+    revealed = null
+    setFolderOptions()
+  } else if (key === 'board' || key === 'collection') {
+    pickerItems = (key === 'board' ? me.boards : me.collections).map(v => ({ ...v, id: String(v.id) }))
+    pickerOptions()
+  }
+  picker.showPopover({ source: button })
+  positionMenu(picker, button)
+  $('find').focus({ preventScroll: true })
+  if (tagOrigins[key]) {
+    try {
+      const result = await api('/library/tags?source=' + tagOrigins[key])
+      if (!result || key !== picker.dataset.key || !picker.matches(':popover-open')) return
+      pickerItems = result.tags.map(({ tag, n }) => ({ id: tag, name: tag, n }))
+      pickerOptions()
+      positionMenu(picker, button)
+    } catch (error) {
+      if (pickerButton === button) $('options').textContent = error.message
+    }
+  }
+}
+document.addEventListener('click', e => {
+  const button = e.target.closest('[data-picker]')
+  if (!button) return
+  e.preventDefault()
+  openPicker(button)
+})
+$('find').oninput = pickerOptions
+picker.onkeydown = e => {
+  const buttons = [...$('options').querySelectorAll('button.nav')]
+  if (e.key === 'Enter' && e.target === $('find')) {
+    e.preventDefault()
+    buttons[0]?.click()
+  } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault()
+    const index = buttons.indexOf(e.target) + (e.key === 'ArrowDown' ? 1 : -1)
+    ;(index < 0 ? $('find') : buttons[index])?.focus()
+  }
+}
+$('options').onclick = e => {
+  const b = e.target.closest('button')
+  if (!b) return
+  if (b.dataset.twist) {
+    const id = b.dataset.twist
+    if (expanded.has(id)) expanded.delete(id)
+    else expanded.add(id)
+    saveExpanded()
+    pickerOptions()
+    picker.querySelector(`[data-twist="${CSS.escape(id)}"]`)?.focus()
+    return
+  }
+  const key = picker.dataset.key
+  const value = b.dataset.folder ?? b.dataset.option
+  picker.hidePopover()
+  if (key === 'folder') openFolder(value)
+  else if (inBin() || inSettings()) go({ [key]: value })
+  else changeFilter(key, filters[key] === value ? '' : value)
+}
+addEventListener('resize', () => {
+  if (picker.matches(':popover-open')) positionMenu(picker, pickerButton)
+  if (pop.matches(':popover-open')) positionMenu(pop, $('filter'))
+})
+
+function header(preferences) {
+  panel.classList.toggle('preferences', preferences)
+  const title = preferences ? 'Settings' : editingView?.name || activeView?.name || nameOf(filters)
+  $('viewEditor').hidden = preferences || !editingView
+  $('heading').textContent = title
+  $('heading').title = title
+  $('resultCount').hidden = preferences
+  const bin = !preferences && inBin()
+  const types = typesFor(filters.source ? sourceList() : availableSources())
+  const tabs = $('segments')
+  const youtube = !preferences && filters.source === 'youtube'
+  tabs.setAttribute('aria-label', youtube ? 'YouTube library' : 'Content type')
+  const gallery = youtube && inGallery()
+  const xKinds = !preferences && !bin && xKindTabs()
+  tabs.hidden = preferences || bin || (types.length < 2 && !xKinds)
+  const typeButtons = tabs.hidden || types.length < 2 ? '' : [['', 'All types'], ...types].map(([key, label, symbol]) =>
+    `<button data-type="${key}" aria-pressed="${(filters.content || '') === key}">${symbol ? icon(symbol) : ''}${label}</button>`).join('')
+  if (xKinds) {
+    // Two independent groups: the container stops being a group itself.
+    tabs.removeAttribute('role')
+    tabs.removeAttribute('aria-label')
+    tabs.innerHTML = (typeButtons ? `<div class="segment-group" role="group" aria-label="Content type">${typeButtons}</div>` : '') +
+      `<div class="segment-group" role="group" aria-label="X collection">${[['', 'All'], ['bookmark', 'Bookmarks', 'bookmark'], ['like', 'Likes', 'heart']]
+        .map(([key, label, symbol]) => `<button data-kind="${key}" aria-pressed="${(filters.kind || '') === key}">${symbol ? icon(symbol) : ''}${label}</button>`).join('')}</div>`
+  } else {
+    tabs.setAttribute('role', 'group')
+    tabs.innerHTML = typeButtons
+  }
+  if (youtube) youtubeTabs(tabs)
+  else {
+    tabs.querySelectorAll('[data-type]').forEach(b => b.onclick = () => {
+      changeFilter('content', b.dataset.type)
+      tabs.querySelector('[data-type][aria-pressed=true]')?.focus({ preventScroll: true })
+    })
+    tabs.querySelectorAll('[data-kind]').forEach(b => b.onclick = () => {
+      changeFilter('kind', b.dataset.kind)
+      tabs.querySelector('[data-kind][aria-pressed=true]')?.focus({ preventScroll: true })
+    })
+  }
+  document.querySelector('.search').hidden = preferences || gallery
+  const scope = sourceList().length > 1 ? 'selected sources' : youtubePlaylist()?.title || folderById(filters.folder)?.title ||
+    (title === 'All references' ? 'all references' : title)
+  $('search').placeholder = bin ? 'Search the Bin' : 'Search ' + (activeView?.name || scope)
+  $('search').setAttribute('aria-label', $('search').placeholder)
+  $('filter').hidden = preferences || bin || gallery
+  const n = ['hidden', 'kind', 'favorite', ...repoFilterKeys].filter(k => filters[k] && !(k === 'kind' && xKinds)).length
+  $('filter').classList.toggle('active', !!n)
+  $('filterCount').hidden = !n
+  $('filterCount').textContent = n
+  if (document.activeElement !== $('search') || !debounce) $('search').value = filters.q || ''
+  chips(preferences)
+  icons()
+}
+// X alone gets its own All / Bookmarks / Likes segments instead of a menu item and chip.
+const xKindTabs = () => filters.source === 'x'
+const chipKeys = ['myTag', 'linkdingTag', 'raindropTag', 'tag', 'author', 'media', 'kind', 'hidden', 'favorite', ...repoFilterKeys]
+function chipLabel(key) {
+  const f = filters
+  switch (key) {
+    case 'myTag': return 'My tags · ' + f.myTag
+    case 'linkdingTag': return 'Linkding · ' + f.linkdingTag
+    case 'raindropTag': return 'Raindrop · ' + f.raindropTag
+    case 'folder': return 'Raindrop · ' + (folderChain(f.folder).map(v => v.title).join(' › ') || 'Folder')
+    case 'playlist': return 'YouTube · ' + (youtubePlaylist()?.title || 'Playlist')
+    case 'youtubeLiked': return 'YouTube · Liked'
+    case 'board': return 'Pinterest · ' + (me.boards.find(v => String(v.id) === f.board)?.name || 'Board')
+    case 'collection': return 'Cosmos · ' + (me.collections.find(v => String(v.id) === f.collection)?.name || 'Collection')
+    case 'favorite': return 'Raindrop favorites'
+    case 'repoArchived': return f.repoArchived === '1' ? 'Archived repositories' : 'Active repositories'
+    case 'hidden': return 'Hidden only'
+    case 'media': return f.media === 'image' ? 'With images' : 'With videos'
+    case 'kind': return own({ like: 'Likes', bookmark: 'Bookmarks', archived: 'Archived bookmarks', star: 'Stars' }, f.kind) || f.kind
+    default: return f[key]
+  }
+}
+function clearFilters(keys) {
+  const next = currentQuery()
+  for (const k of keys) {
+    delete next[k]
+    if (k === 'folder') delete next.direct
+  }
+  refine(next)
+}
+function chips(preferences) {
+  const el = $('chips')
+  const active = preferences || inBin() ? [] : chipKeys.filter(k => filters[k] && !(k === 'kind' && xKindTabs()))
+  if (!preferences && !inBin()) {
+    if (filters.source !== 'youtube') {
+      if (filters.playlist) active.push('playlist')
+      if (filters.youtubeLiked) active.push('youtubeLiked')
+    }
+    if (filters.board) active.push('board')
+    if (filters.collection) active.push('collection')
+    if (filters.folder && filters.source !== 'raindrop') active.push('folder')
+    if (filters.content && ($('segments').hidden || (xKindTabs() && !$('segments').querySelector('[data-type]')))) active.push('content')
+  }
+  el.hidden = !active.length
+  el.innerHTML = active.map(k => {
+    const label = esc(chipLabel(k))
+    return `<button class="chip" data-clear="${k}" aria-label="Remove filter ${label}" title="${label}"><span>${label}</span>${icon('x')}</button>`
+  }).join('') + (active.length > 1 ? '<button class="chip plain" data-clear="all">Clear</button>' : '')
+  el.querySelectorAll('[data-clear]').forEach(b => b.onclick = () => {
+    clearFilters(b.dataset.clear === 'all' ? active : [b.dataset.clear])
+    ;(el.querySelector('button') || $('filter')).focus()
+  })
+}
+
 function repoMenu() {
   const languages = me.github?.languages || []
   const topics = me.github?.topics || []
   const language = filters.language || ''
   const options = [...new Set([...languages, ...(language ? [language] : [])])]
-  return `<hr><div class="label" id="repoLabel">Repositories</div><div class="fields" role="group" aria-labelledby="repoLabel">
+  return `<div class="label" id="repoLabel">GitHub Stars</div><div class="fields" role="group" aria-labelledby="repoLabel">
     <label class="field"><span>Language</span><select id="fLanguage" data-f="language"><option value="">Any language</option>${options
       .map((l) => `<option value="${esc(l)}"${l === language ? ' selected' : ''}>${esc(l)}</option>`)
       .join('')}</select></label>
     <div class="field"><label for="fTopic">Topic</label><div class="combo"><input id="fTopic" data-f="topic" list="topicList" maxlength="100" autocomplete="off" spellcheck="false" placeholder="${topics.length ? 'Any topic' : 'No topics yet'}" value="${esc(filters.topic || '')}"><datalist id="topicList">${topics
       .map((t) => `<option value="${esc(t)}"></option>`)
       .join('')}</datalist>${filters.topic ? `<button class="icon clear" data-f="topicClear" id="fTopicClear" aria-label="Clear topic" title="Clear topic">${icon('x')}</button>` : ''}</div></div>
-    <div class="field"><span id="archLabel">Status</span><div class="segments" role="group" aria-labelledby="archLabel">${[
+    <div class="field"><span id="archLabel">Repository status</span><div class="segments" role="group" aria-labelledby="archLabel">${[
       ['', 'Any'],
       ['0', 'Active'],
       ['1', 'Archived'],
@@ -580,76 +886,76 @@ function bindRepoMenu() {
     .forEach((b) => (b.onclick = () => changeFilter('repoArchived', b.dataset.repoArchived)))
 }
 function menu() {
-  // Re-rendering replaces the controls; return focus to the same one.
   const focused = pop.contains(document.activeElement) ? document.activeElement.dataset.f : null
   const toggle = (key, value, label, symbol) =>
-    `<button class="item" data-key="${key}" data-value="${value}" data-f="${key}" aria-pressed="${filters[key] === value}">${icon(symbol)}<span>${label}</span><span class="tick">${icon('check')}</span></button>`
-  pop.innerHTML = `<div class="label">Media</div><div class="segments">${[
-    ['', 'All'],
-    ['image', 'Images'],
-    ['video', 'Videos'],
-  ]
-    .map(([v, l]) => `<button data-media="${v}" data-f="media${v}" aria-pressed="${(filters.media || '') === v}">${l}</button>`)
-    .join('')}</div><hr>${toggle('kind', 'archived', 'Archived', 'archive')}${toggle('hidden', '1', 'Hidden', 'eye-off')}${showFavorites() ? toggle('favorite', '1', 'Raindrop favorites', 'star') : ''}${showRepoFilters() ? repoMenu() : ''}<hr><button class="item" id="save" data-f="save">${icon('bookmark-plus')}<span>Save view…</span></button>`
+    `<button class="item" data-key="${key}" data-value="${value}" data-f="${key}${value}" aria-pressed="${filters[key] === value}">${icon(symbol)}<span>${label}</span><span class="tick">${icon('check')}</span></button>`
+  const specific = {
+    linkding: () => toggle('kind', 'archived', 'Archived bookmarks', 'archive'),
+    raindrop: () => toggle('favorite', '1', 'Favorites only', 'star'),
+    github: repoMenu,
+  }
+  const section = own(specific, filters.source)?.()
+  pop.innerHTML = (section ? section + '<hr>' : '') +
+    toggle('hidden', '1', 'Hidden only', 'eye-off') +
+    (editingView ? '' : '<hr><button class="item" id="save" data-f="save">' + icon('bookmark-plus') + '<span>Save view…</span></button>')
   icons()
   bindRepoMenu()
   if (focused) (pop.querySelector(`[data-f="${focused}"]`) || (focused === 'topicClear' ? $('fTopic') : null))?.focus()
-  pop
-    .querySelectorAll('[data-media]')
-    .forEach((b) => (b.onclick = () => changeFilter('media', b.dataset.media)))
-  pop.querySelectorAll('[data-key]').forEach(
-    (b) =>
-      (b.onclick = () => {
-        const { key, value } = b.dataset
-        changeFilter(key, filters[key] === value ? '' : value)
-      }),
-  )
+  pop.querySelectorAll('[data-key]').forEach(b => b.onclick = () => {
+    const { key, value } = b.dataset
+    changeFilter(key, filters[key] === value ? '' : value)
+  })
+  if (editingView) return
   $('save').onclick = () => {
     pop.hidePopover()
-    ask('Save view', 'View name', async (name) => {
-      await api('/view', { name, filters })
-      await refresh()
+    const view = rulesToSave(currentQuery())
+    ask('Save view', 'View name', async name => {
+      const saved = await api('/view', { name, filters: view })
+      if (!saved) return
+      me = await api('/me?tags=0')
+      if (me) go({ view: saved.id })
     })
   }
 }
-pop.addEventListener('beforetoggle', (e) => {
+pop.addEventListener('beforetoggle', e => {
   $('filter').setAttribute('aria-expanded', String(e.newState === 'open'))
   if (e.newState !== 'open') return
   menu()
-  const r = $('filter').getBoundingClientRect()
-  pop.style.top = r.bottom + 6 + 'px'
-  pop.style.right = Math.max(8, innerWidth - r.right) + 'px'
+  requestAnimationFrame(() => positionMenu(pop, $('filter')))
 })
-function go(f) {
+function go(f, { keepRail = false, replace = false, editId = editingView?.id } = {}) {
   clearTimeout(debounce)
-  filters = f
-  history.pushState({}, '', location.pathname + '?' + new URLSearchParams(f))
-  $('rail').classList.remove('open')
+  debounce = null
+  const params = new URLSearchParams(f).toString()
+  // The editor previews ordinary library queries in one temporary history entry.
+  // Cancel returns to the exact view and refinements that preceded the edit.
+  const draft = editId && !f.view && f.source !== 'bin'
+  if (draft && editingView) replace = true
+  history[replace ? 'replaceState' : 'pushState'](draft ? { editId } : {}, '', location.pathname + (params ? '?' + params : ''))
+  if (!keepRail) {
+    combining = false
+    $('rail').classList.remove('open')
+  }
   toTop()
   render()
 }
-function changeFilter(key, value) {
+// Keep uncommitted search text when another control wins the debounce race.
+function currentQuery() {
   const next = { ...filters }
-  if (key === 'source') {
-    if (value !== 'pinterest') delete next.board
-    if (value !== 'cosmos') delete next.collection
-    if (value !== 'raindrop') {
-      delete next.folder
-      delete next.direct
-    }
-    if (value && value !== 'raindrop' && value !== 'local') delete next.favorite
-    if (value === 'pinterest' || value === 'cosmos') {
-      delete next.kind
-      delete next.author
-    }
-    // Repository refinements only match GitHub Stars and their Local copies.
-    if (value && value !== 'github' && value !== 'local') repoFilterKeys.forEach((k) => delete next[k])
-    if (value === 'github' && next.kind !== 'star') delete next.kind
+  if (debounce) {
+    if ($('search').value) next.q = $('search').value
+    else delete next.q
   }
+  return next
+}
+function changeFilter(key, value) {
+  const next = currentQuery()
   if (value) next[key] = value
   else delete next[key]
-  go(next)
+  if (key === 'direct') localStorage[directPreference()] = value
+  refine(next)
 }
+
 const toTop = () => {
   panel.scrollTo(0, 0)
   scrollTo(0, 0)
@@ -696,7 +1002,7 @@ const raindropBadges = (p) =>
         p.favorite ? ['star', 'Favorite'] : null,
         p.type === 'file' ? ['file', 'File'] : null,
         p.duplicates?.length ? ['copy', plural(p.duplicates.length + 1, 'save')] : null,
-        ...(filters.q && Array.isArray(p.matches) ? p.matches.map((m) => ['text-search', 'In ' + matchLabel(m)]) : []),
+        ...(Array.isArray(p.matches) ? p.matches.map((m) => ['text-search', 'In ' + matchLabel(m)]) : []),
       ].filter(Boolean)
     : []
 const badgeList = (list) =>
@@ -717,6 +1023,7 @@ function binCard(p) {
 function card(p) {
   if (p.source === 'bin') return binCard(p)
   if (isRepo(p)) return repoCard(p)
+  if (p.youtubeId) return youtubeCard(p)
   const post = p.source === 'x'
   const host = placeOf(p)
   const when = short(p.savedAt || p.publishedAt)
@@ -840,6 +1147,7 @@ $('feed').addEventListener('pointerover', schedulePreview)
 $('feed').addEventListener('pointerout', schedulePreview)
 // Missing artwork falls back to the text layout. Image errors don't bubble, so listen while capturing.
 const dropArt = (e) => {
+  if (e.target.closest?.('.yt-image')) return e.target.remove()
   const art = e.target.closest?.('.repo-art')
   if (!art) return
   art.closest('article')?.classList.remove('art')
@@ -865,12 +1173,14 @@ const masonry = new ResizeObserver((entries) => {
 })
 async function render() {
   if (!me) return
+  readLocation()
   setPreview(null)
   ++seq
   cursor = null
   paged = false
   $('loading').textContent = ''
   $('retry').hidden = true
+  $('resultCount').textContent = ''
   const preferences = inSettings()
   $('settingsPage').hidden = !preferences
   $('library').hidden = preferences
@@ -878,6 +1188,7 @@ async function render() {
   clearSelection()
   // Leaving Settings discards an unfinished GitHub token flow.
   if (!preferences) {
+    drawer.close()
     ghDraft = null
     raindropNotice = null
   }
@@ -890,6 +1201,9 @@ async function render() {
   if (pop.matches(':popover-open')) preferences || inBin() ? pop.hidePopover() : menu()
   if (preferences) return settings()
   $('settingsPage').replaceChildren()
+  $('playlistGallery').hidden = !inGallery()
+  $('feed').hidden = inGallery()
+  if (inGallery()) return renderGallery()
   return loadPage()
 }
 async function loadPage(after) {
@@ -900,7 +1214,7 @@ async function loadPage(after) {
   if (after) $('loading').textContent = 'Loading more…'
   let result
   try {
-    const query = new URLSearchParams(filters)
+    const query = new URLSearchParams(viewRoute(filters))
     if (after) query.set('cursor', after)
     result = await api('/api/items?' + query)
   } catch (error) {
@@ -915,6 +1229,7 @@ async function loadPage(after) {
   cursor = result.cursor
   paged = !!after
   $('feed').dataset.total = result.total
+  $('resultCount').textContent = plural(result.total, 'item')
   if (!after) {
     clips.disconnect()
     visibleClips.clear()
@@ -948,9 +1263,9 @@ function showEmpty() {
   const fresh = !inBin() && !me.sources.length && !me.counts.length
   const g = githubSource()
   const importing =
-    g?.running && !g.imported && (!filters.source || filters.source === 'github') &&
+    g?.running && !g.imported && includesSource('github') &&
     !Object.keys(filters).some((k) => k !== 'source')
-  const searching = Object.keys(filters).some((k) => !['source', 'folder', 'direct'].includes(k))
+  const searching = activeView?.rules.q || Object.keys(filters).some((k) => !['source', 'folder', 'direct'].includes(k))
   const folder = filters.folder ? folderState() : null
   const subfolders = folder === 'ok' ? (folderKids().get(String(filters.folder)) || []).length : 0
   const empty = (symbol, title, text) => `<div class="empty">${icon(symbol)}<h2>${title}</h2><p>${text}</p></div>`
@@ -984,7 +1299,9 @@ function showEmpty() {
 function contextBar() {
   const el = $('context')
   const folder = filters.source === 'raindrop' && filters.folder ? String(filters.folder) : null
-  if (inSettings() || (!inBin() && !folder)) {
+  const controls = own({ raindrop: ['folder', 'raindropTag'], linkding: ['linkdingTag'],
+    pinterest: ['board'], cosmos: ['collection'] }, filters.source) || []
+  if (inSettings() || (!inBin() && !controls.length)) {
     el.hidden = true
     return el.replaceChildren()
   }
@@ -999,22 +1316,23 @@ function contextBar() {
     return icons()
   }
   el.className = 'context'
+  const pickers = controls.map(key => {
+    const symbol = tagOrigins[key] ? 'hash' : key === 'folder' ? 'folder' : 'library'
+    return `<button class="scope-picker" popovertarget="picker" aria-haspopup="dialog" data-picker="${key}">${icon(symbol)}${pickerLabels[key]}${icon('chevron-down')}</button>`
+  }).join('')
+  if (!folder) {
+    el.innerHTML = `<div class="context-head">${pickers}</div>`
+    return icons()
+  }
   const chain = folderChain(folder)
-  const current = chain[chain.length - 1]
-  const crumbs = [
-    `<button class="crumb" data-open="">${icon('droplet')}<span>Raindrop</span></button>`,
-    ...(chain.length ? chain : [null]).map((f, i, all) =>
+  const crumbs = (chain.length ? chain : [null]).map((f, i, all) =>
       i === all.length - 1
         ? `<span class="crumb" aria-current="page"><span>${esc(f?.title || 'Folder')}</span></span>`
         : `<button class="crumb" data-open="${esc(f.id)}"><span>${esc(f.title || 'Untitled')}</span></button>`,
-    ),
-  ].join(`<span class="sep" aria-hidden="true">${icon('chevron-right')}</span>`)
+    ).join(`<span class="sep" aria-hidden="true">${icon('chevron-right')}</span>`)
   const kids = filters.direct ? folderKids().get(folder) || [] : []
-  el.innerHTML = `<div class="context-head"><nav class="crumbs" aria-label="Folder path">${crumbs}</nav>${
-    (filters.direct ? current?.direct : current?.count) != null
-      ? `<span class="muted count">${plural(filters.direct ? current.direct : current.count, 'item')}</span>`
-      : ''
-  }<div class="segments" role="group" aria-label="Folder contents">${[
+  el.innerHTML = `<div class="context-head">${pickers}<nav class="crumbs" aria-label="Folder path">${crumbs}
+    <button class="icon" data-open="" aria-label="Clear folder">${icon('x')}</button></nav><div class="segments" role="group" aria-label="Folder contents">${[
     ['', 'Include subfolders'],
     ['1', 'This folder only'],
   ]
@@ -1033,10 +1351,10 @@ function contextBar() {
     (b) =>
       (b.onclick = () => {
         if (b.dataset.open) return openFolder(b.dataset.open)
-        const next = { ...filters }
+        const next = currentQuery()
         delete next.folder
         delete next.direct
-        go(next)
+        refine(next)
       }),
   )
   el.querySelectorAll('[data-direct]').forEach((b) => (b.onclick = () => changeFilter('direct', b.dataset.direct)))
@@ -1053,10 +1371,13 @@ function ask(title, placeholder, fn) {
     title,
     `<form id="ask" class="row"><input required maxlength="80" placeholder="${placeholder}" aria-label="${placeholder}" autofocus><button class="primary">Save</button></form>`,
   )
-  $('ask').onsubmit = async (e) => {
+  $('ask').onsubmit = e => {
     e.preventDefault()
-    await fn(e.target.elements[0].value)
-    modal.close()
+    const form = e.target
+    busy(e.submitter, async () => {
+      await fn(form.elements[0].value)
+      if (form.isConnected) modal.close()
+    }, modal.querySelector('.error'))
   }
 }
 
@@ -1450,7 +1771,12 @@ function repoDetail(p) {
       ? `<figure class="repo-art"><img src="/api/items/${esc(p.id)}/media/${art}" alt="${esc(p.media[art].alt || `Preview for ${p.title}`)}"></figure>`
       : ''
   const description = p.text && String(p.text).trim()
-  const body = `<h2 class="repo-title">${repoName(p.title)}</h2>${description ? `<p class="detail-text">${esc(description)}</p>` : ''}${facts ? `<ul class="facts">${facts}</ul>` : ''}${notices}${figure}`
+  const topics = p.tags.length
+    ? `<div class="repo-topics" role="group" aria-label="GitHub topics">${p.tags
+        .map((t) => `<button data-topic="${esc(t)}" aria-label="Show repositories with topic ${esc(t)}" title="Show repositories with this topic">${esc(t)}</button>`)
+        .join('')}</div>`
+    : ''
+  const body = `<h2 class="repo-title">${repoName(p.title)}</h2>${description ? `<p class="detail-text">${esc(description)}</p>` : ''}${facts ? `<ul class="facts">${facts}</ul>` : ''}${topics}${notices}${figure}`
   const content = p.readme && String(p.readme).trim() ? readmeHtml(p.readme) : null
   const readme = `<section class="readme" aria-labelledby="readmeHead"><h3 id="readmeHead">${icon('book-open')}README</h3>${
     content
@@ -1523,7 +1849,7 @@ function raindropDetail(p) {
   const highlights = (Array.isArray(p.highlights) ? p.highlights : []).filter(
     (h) => String(h?.text || '').trim() || String(h?.note || '').trim(),
   )
-  const matched = filters.q && Array.isArray(p.matches) && p.matches.length
+  const matched = Array.isArray(p.matches) && p.matches.length
   const annotations =
     sourceNote || highlights.length
       ? `<section class="annotations" aria-label="Raindrop note and highlights, read-only"><h3>${icon('droplet')}From Raindrop<span class="muted">Read-only${matched ? ' · matches ' + esc(p.matches.map(matchLabel).join(', ')) : ''}</span></h3>${
@@ -1601,7 +1927,7 @@ async function detail(id, tries = 0) {
   if (p.source === 'bin') return binDetail(id, p)
   const post = p.source === 'x'
   const stamp = p.savedAt || p.publishedAt
-  const media = p.media
+  const media = p.youtubeId ? youtubeInfo(p) : p.media
     .map((m, i) => {
       const src = '/api/items/' + id + '/media/' + i
       if (m.type === 'video' && m.preview)
@@ -1615,19 +1941,20 @@ async function detail(id, tries = 0) {
   const quote = p.quote ? `<blockquote>${esc(p.quote)}</blockquote>` : ''
   const who = post
     ? `<b class="avatar">${esc((p.title || '?').charAt(0).toUpperCase())}</b><strong>${esc(p.title)}</strong><span class="muted handle">${esc(p.author)}</span>`
-    : `${sourceIcon(p.source)}<strong>${esc(placeOf(p))}</strong>`
+    : `${sourceIcon(p.source)}<strong>${esc(p.youtubeId ? p.author || 'YouTube' : placeOf(p))}</strong>`
   const repo = isRepo(p) ? repoDetail(p) : null
   const rd = !repo && (p.source === 'raindrop' || p.raindropId) ? raindropDetail(withListFields(p, id)) : null
-  const topics = repo
-    ? p.tags.map((t) => `<button class="tag topic" data-topic="${esc(t)}" aria-label="Show repositories with topic ${esc(t)}" title="Show repositories with this topic">${esc(t)}</button>`)
-    : p.tags.map((t) => `<span class="tag">${esc(t)}</span>`)
+  const sourceTags = repo ? '' : p.tags.map((t) => `<span class="tag">${esc(t)}</span>`).join('')
+  const labels = p.labels.map((t, i) => `<button class="tag" data-remove="${i}" aria-label="Remove tag ${esc(t)}">${esc(t)}${icon('x')}</button>`).join('')
+  const annotations = `<div class="tags">${sourceTags}${labels}<input id="label" class="tag" maxlength="80" placeholder="Add tag" aria-label="Add a personal tag"></div>
+    <textarea id="note" rows="2" placeholder="Add a private note" aria-label="Private note">${esc(p.note)}</textarea>`
   // Arrow-key stepping checks this exact class name.
   modal.className = 'detail'
   modal.dataset.id = id
-  modal.innerHTML = `<div class="dialog-head">${repo ? repo.head : `${who}<time class="muted" title="${p.savedAt ? (p.source === 'cosmos' ? 'First observed' : 'Saved') : 'Published'} ${date(stamp)}">${short(stamp)}</time><div class="spacer"></div>${rd ? rd.link : p.link && p.link !== p.url && url(p.link) !== '#' ? `<a class="pill" href="${url(p.link)}" target="_blank" rel="noreferrer" title="Original website"><span>${esc(hostOf(p.link))}</span>${icon('globe')}</a>` : ''}<a class="pill" href="${url(p.url)}" target="_blank" rel="noreferrer"${p.source === 'cosmos' ? ' title="Open in Cosmos"' : ''}><span>Open</span>${icon('arrow-up-right')}</a>`}<button class="icon" id="hideOne" aria-label="${p.hidden ? 'Restore' : 'Hide'}" title="${p.hidden ? 'Restore' : 'Hide'}">${icon(p.hidden ? 'eye' : 'eye-off')}</button><button class="icon" id="close" aria-label="Close" autofocus>${icon('x')}</button></div>
+  modal.innerHTML = `<div class="dialog-head">${repo ? repo.head : `${who}<time class="muted" title="${p.savedAt ? (p.source === 'cosmos' ? 'First observed' : 'Saved') : 'Published'} ${date(stamp)}">${short(stamp)}</time><div class="spacer"></div>${rd ? rd.link : p.link && p.link !== p.url && url(p.link) !== '#' ? `<a class="pill" href="${url(p.link)}" target="_blank" rel="noreferrer" title="Original website"><span>${esc(hostOf(p.link))}</span>${icon('globe')}</a>` : ''}<a class="pill" href="${url(p.url)}" target="_blank" rel="noreferrer"${p.source === 'cosmos' ? ' title="Open in Cosmos"' : ''}><span>${p.youtubeId ? 'Watch on YouTube' : 'Open'}</span>${icon('arrow-up-right')}</a>`}<button class="icon" id="hideOne" aria-label="${p.hidden ? 'Restore' : 'Hide'}" title="${p.hidden ? 'Restore' : 'Hide'}">${icon(p.hidden ? 'eye' : 'eye-off')}</button><button class="icon" id="close" aria-label="Close" autofocus>${icon('x')}</button></div>
   <div class="dialog-body${repo ? ' repo-view' : ''}">${repo ? repo.body : post ? text + quote + media : `<h2>${esc(p.title)}</h2>${rd ? rd.top : ''}${media}${text}${quote}${rd ? rd.rest : ''}`}
-  <div class="tags">${topics.join('')}${p.labels.map((t, i) => `<button class="tag" data-remove="${i}" aria-label="Remove tag ${esc(t)}">${esc(t)}${icon('x')}</button>`).join('')}<input id="label" class="tag" maxlength="80" placeholder="Add tag" aria-label="Add a personal tag"></div>
-  <textarea id="note" rows="2" placeholder="Add a private note" aria-label="Private note">${esc(p.note)}</textarea>${repo ? repo.readme : ''}<p class="error" role="alert"></p></div>`
+  ${repo ? `<section class="repo-private" aria-labelledby="tagsHead"><h3 id="tagsHead">${icon('lock')}My tags</h3>${annotations}</section>${repo.readme}` : annotations}
+  <p class="error" role="alert"></p></div>`
   if (repo) bindRepoDetail(p, id, tries)
   if (rd) bindRaindropDetail()
   let note = p.note
@@ -1640,7 +1967,7 @@ async function detail(id, tries = 0) {
   const edit = async (data) => {
     await saveNote()
     await api('/edit', { ids: [id], ...data })
-    me = await api('/me')
+    me = await api('/me?tags=0')
     rail()
   }
   $('close').onclick = () => modal.close()
@@ -1681,6 +2008,8 @@ function step(direction) {
 
 function openSettings() {
   clearTimeout(debounce)
+  debounce = null
+  combining = false
   $('rail').classList.remove('open')
   if (!inSettings()) {
     const url = new URL(location.href)
@@ -1691,179 +2020,395 @@ function openSettings() {
   return refresh()
 }
 const inSettings = () => new URLSearchParams(location.search).get('page') === 'settings'
-const accessText = () => {
-  const g = githubSource()
-  return (
-    location.origin +
-    '/mcp · Read-only bearer token. Pinterest, Cosmos, Raindrop, the Bin and standalone local copies excluded. ' +
-    (me.xModels ? 'Includes X.' : 'X content excluded.') +
-    (g ? (g.models ? ' Includes GitHub Stars.' : ' GitHub Stars excluded.') : '')
-  )
+// Connections are configured in the drawer. Model permissions live on the page.
+const connections = ['linkding', 'x', 'pinterest', 'cosmos', 'raindrop', 'github', 'youtube']
+const connectionName = (key) => sourceNames[key] + (['x', 'pinterest', 'cosmos'].includes(key) ? ' Archive' : '')
+const connection = (key) => key === 'pinterestDirect'
+  ? me.pinterestDirect && { source: key }
+  : me.sources.find((c) => c.source === key)
+function connectionChoices() {
+  if (!me.pinterestDirect && !me.enabled.includes('pinterestDirect')) return connections
+  const keys = connections.filter(k => k !== 'pinterest' || connection(k) || me.enabled.includes(k))
+  return [...keys, 'pinterestDirect']
 }
-// Removed upstream: annotated items stay in Local, or go to the Bin when the switch is off.
-const KEEP_SETUP =
-  'When something is removed at the source, items with your notes or personal tags stay in Local. You can send them to the Bin instead after connecting.'
-// X and Pinterest have no switch. Raindrop and Linkding keep metadata only, so their Local copies aren't saved copies.
-const keepRow = (source, c) =>
-  ['github', 'cosmos', 'linkding', 'raindrop'].includes(source) && typeof c?.keepLocal === 'boolean'
-    ? toggleRow(
-        'keep-' + source,
-        'Keep removed items in Local',
-        `On by default. Removed ${sourceNames[source]} items with your notes or personal tags stay in Local${
-          source === 'raindrop' || source === 'linkding' ? ' with their link and details' : ' with their saved copy'
-        }. Off: they go to the Bin as private references without media.`,
-        c.keepLocal,
-      )
-    : ''
-function bindKeep(root) {
-  root.querySelectorAll('input[id^="keep-"]').forEach(
-    (input) =>
-      (input.onchange = async () => {
-        const source = input.id.slice(5)
-        const on = input.checked
-        input.disabled = true
-        try {
-          const done = await api('/source', { source, keepLocal: on })
-          if (done === undefined) return
-          const c = me.sources.find((s) => s.source === source)
-          if (c) c.keepLocal = on
-          notify(on ? `Removed ${sourceNames[source]} items with notes or tags stay in Local` : `Removed ${sourceNames[source]} items with notes or tags go to the Bin`)
-        } catch (error) {
-          input.checked = !on
-          notify(error.message)
-        } finally {
-          input.disabled = false
-          input.focus()
-        }
-      }),
-  )
+const tile = (symbol) => `<span class="pref-icon">${symbol}</span>`
+const arrow = () => `<span class="pref-arrow">${icon('chevron-right')}</span>`
+const prefText = (title, sub = '') =>
+  `<span class="pref-text"><span>${title}</span>${sub ? `<small>${sub}</small>` : ''}</span>`
+const prefLink = (key, symbol, title, sub = '', extra = '') =>
+  `<button class="pref-row" data-panel="${key}">${tile(symbol)}${prefText(title, sub)}${extra}${arrow()}</button>`
+
+function syncProblem(c) {
+  return !c.running && c.message && !/^(Up to date|Backfill in progress)/.test(c.message)
 }
-// Raindrop connects through a full-window OAuth redirect. No token is entered here.
-let raindropNotice = null
-function raindropRow() {
-  const r = raindropSource()
-  const title = `<h3>${icon('droplet')}Raindrop${r?.account ? `<span class="muted login">${esc(r.account)}</span>` : ''}</h3>`
-  const about =
-    "Read-only. Imports bookmarks you own and Unsorted, with folders, notes and highlights. Shared collections aren't included, nothing changes in Raindrop, and model clients can't read Raindrop items."
-  if (!r && !me.enabled.includes('raindrop'))
-    return `<div class="setting" data-source="raindrop"><div class="summary">${title}<p>Raindrop isn't enabled on this server.</p></div></div>`
-  const failed =
-    raindropNotice === 'error'
-      ? `<p class="notice warn" role="alert">${icon('triangle-alert')}<span>Raindrop couldn't be connected. Try again and approve access when Raindrop asks. If it keeps failing, sign out and back in, then reconnect.</span></p>`
-      : ''
-  if (!r)
-    return `<div class="setting raindrop" data-source="raindrop"><div class="summary">${title}<p>${about}</p><p>${KEEP_SETUP}</p>${failed}</div><div class="row"><a class="primary" href="/raindrop/connect">Connect Raindrop</a></div></div>`
-  const alert = raindropAttention()
-  const status = r.running
-    ? 'Syncing…'
-    : [alert ? '' : esc(r.message), r.last ? 'Synced ' + ago(r.last) : 'Not synced yet'].filter(Boolean).join(' · ')
-  return `<div class="setting raindrop connected" data-source="raindrop"><div class="summary">${title}<p>${status}</p>${
-    alert
-      ? `<p class="notice warn">${icon('triangle-alert')}<span>${esc(r.message)}</span><a class="link" href="/raindrop/connect">Reconnect</a></p>`
-      : failed
-  }<p>${about}</p></div><div class="row"><button class="pill" data-action="sync" ${r.running ? 'disabled' : ''}>Sync now</button><button class="pill" data-action="disconnect" ${r.running ? 'disabled' : ''}>Disconnect</button></div>${keepRow('raindrop', r)}</div>`
+function statusText(c) {
+  if (c.source === 'pinterestDirect') return me.enabled.includes(c.source) ? 'Read-only access' : 'Server setup required'
+  if (c.running) return c.source === 'github' && !c.last ? 'Importing stars…' : 'Syncing…'
+  if (syncProblem(c)) {
+    const [title] = c.message.split(' · ')
+    return `<span class="error">${esc(title)}</span>${title === 'Sync failed' ? ' · Check connection' : ''}`
+  }
+  const last = c.last ? 'Synced ' + ago(c.last) : 'Not synced yet'
+  if (c.source !== 'github') return [esc(c.message), last].filter(Boolean).join(' · ')
+  const status = c.unavailable ? count(c.unavailable) + ' unavailable'
+    : c.pending ? plural(c.pending, 'download') + ' pending' : last
+  return plural(c.imported, 'repository', 'repositories') + ' · ' + status
 }
+function connectionRow(c) {
+  const key = c.source
+  const account = c.login ? '@' + c.login : c.account
+  const name = connectionName(key) + (account ? ` <span class="muted">${esc(account)}</span>` : '')
+  const done = Number(c.imported || 0) - Number(c.pending || 0)
+  const progress = key === 'github' && c.pending && !syncProblem(c)
+    ? `<span class="pref-progress">${count(done)}/${count(c.imported)}<progress aria-label="READMEs and previews" max="${c.imported}" value="${done}"></progress></span>` : ''
+  const retry = syncProblem(c) && !/token|expired|reconnect|rate limit/i.test(c.message)
+    ? `<button class="pill quick-retry" data-retry="${key}" aria-label="Retry ${connectionName(key)} sync">Retry</button>` : ''
+  return `<div class="connection-row">${prefLink(key, sourceIcon(key), name, statusText(c), progress)}${retry}</div>`
+}
+function connectionList() {
+  const available = connectionChoices().filter((s) => !connection(s))
+  const add = available.length ? prefLink('add', icon('plus'), 'Add connection', '',
+    `<span class="muted more-sources">${available.map((k) => k === 'pinterest' && me.enabled.includes('pinterestDirect') ? connectionName(k) : sourceNames[k]).join(', ')}</span>`) : ''
+  return connectionChoices().map(connection).filter(Boolean).map(connectionRow).join('') + add
+}
+function accessSettings() {
+  const sources = connections.filter(connection).map((key) => {
+    if (key === 'youtube') {
+      const c = connection(key)
+      return `<label class="pref-row">${tile(sourceIcon(key))}${prefText('YouTube', 'Liked videos and public playlists')}
+        <input class="switch" type="checkbox" role="switch" data-models="youtube" ${c.models ? 'checked' : ''}></label>
+        <label class="pref-row" id="ytPrivateRow" ${c.models ? '' : 'hidden'}>
+        ${tile(icon('lock'))}${prefText('Private and unlisted playlists', 'Include their names, videos and save dates.')}
+        <input class="switch" id="ytPrivate" role="switch" type="checkbox" ${c.youtubePrivate ? 'checked' : ''}></label>`
+    }
+    const title = tile(sourceIcon(key)) + prefText(connectionName(key), key === 'github' ? 'Public repositories' : '')
+    return `<label class="pref-row">${title}<input class="switch" type="checkbox" role="switch" data-models="${key}" ${connection(key).models ? 'checked' : ''}></label>`
+  }).join('')
+  const token = prefLink('token', icon('key-round'), 'MCP token', me.key ? 'Read-only access' : 'No token created',
+    `<span class="muted">${me.key ? 'Manage' : 'Create'}</span>`)
+  return `<div class="pref-group">${token}</div>
+    ${sources ? `<h3 class="pref-label">Sources agents can read</h3><div class="pref-group">${sources}</div>` : ''}
+    <p class="pref-caption">Agents with your token can search saved items and view details and previews. Notes, Raindrop highlights, personal GitHub and YouTube tags, hidden items, Local copies and the Bin stay private.</p>`
+}
+function generalSettings() {
+  const theme = localStorage.cpTheme || 'system'
+  const choices = [['system', 'monitor'], ['light', 'sun'], ['dark', 'moon']].map(([value, symbol]) =>
+    `<label><input type="radio" name="theme" value="${value}" ${theme === value ? 'checked' : ''}>${icon(symbol)}${value[0].toUpperCase() + value.slice(1)}</label>`).join('')
+  const views = me.views.map(v =>
+    `<button class="tag" data-view="${esc(v.id)}" aria-label="Remove ${esc(v.name)}">${icon('bookmark')}${esc(v.name)}${icon('x')}</button>`).join('')
+  return `<div class="pref-group general">
+    <div class="pref-row"><span>Appearance</span><div id="theme" role="radiogroup" aria-label="Theme">${choices}</div></div>
+    <div class="pref-row"><span>Saved views</span><div class="tags">${views || '<span class="muted">No saved views</span>'}</div></div>
+    <div class="pref-row"><span>Account</span><span class="muted">${esc(me.name)}</span><button class="pill" id="logout">${icon('log-out')}Sign out</button></div>
+  </div>`
+}
+
+function confirmSetting(title, message, action, run) {
+  show(title, `<p>${esc(message)}</p><div class="row end">
+    <button class="pill" id="cancelSetting" autofocus>Cancel</button>
+    <button class="primary danger" id="confirmSetting">${action}</button></div>`)
+  $('cancelSetting').onclick = () => modal.close()
+  $('confirmSetting').onclick = () => {
+    modal.close()
+    run()
+  }
+}
+
 function settings() {
   const page = $('settingsPage')
-  const sources = ['linkding', 'x', 'pinterest', 'cosmos', 'raindrop', 'github']
-    .map((source) => {
-      if (source === 'github') return githubRow()
-      if (source === 'raindrop') return raindropRow()
-      const c = me.sources.find((r) => r.source === source)
-      const enabled = me.enabled.includes(source)
-      const [label, config] = {
-        linkding: ['Linkding', 'LINKDING_URL'],
-        x: ['X Archive', 'ARCHIVE_URL'],
-        pinterest: ['Pinterest Archive', 'PINTEREST_ARCHIVE_URL'],
-        cosmos: ['Cosmos Archive', 'COSMOS_ARCHIVE_URL'],
-      }[source]
-      let status = '',
-        actions = '',
-        setup = ''
-      if (c) {
-        status = c.running
-          ? 'Syncing…'
-          : esc(c.message) + ' · ' + (c.last ? 'Synced ' + ago(c.last) : 'Not synced yet')
-        actions = `<button class="pill" data-action="sync" ${c.running ? 'disabled' : ''}>Sync now</button><button class="pill" data-action="disconnect" ${c.running ? 'disabled' : ''}>Disconnect</button>`
-      } else if (!enabled) status = 'Set ' + config + ' on the server to connect.'
-      else {
-        actions = `<input type="password" aria-label="${label} token" placeholder="${source === 'linkding' ? 'Linkding API' : 'Archive read'} token"><button class="pill" data-action="connect">Connect</button>`
-        if (source === 'linkding' || source === 'cosmos') setup = `<p>${KEEP_SETUP}</p>`
-      }
-      return `<div class="setting" data-source="${source}"><div class="summary"><h3>${sourceIcon(source)}${label}</h3>${status ? '<p>' + status + '</p>' : ''}${setup}</div>${actions ? '<div class="row">' + actions + '</div>' : ''}${keepRow(source, c)}</div>`
-    })
-    .join('')
-  const section = (title, body, extra = '') =>
-    `<section><div class="section-head"><h2>${title}</h2>${extra}</div>${body}</section>`
-  page.innerHTML = `<div class="settings">${section('Connections', sources, `<button class="pill" id="status">${icon('refresh-cw')}Refresh</button>`)}${section(
-    'Access',
-    `<div class="setting"><div class="summary"><h3>${icon('key-round')}${'Model access'}</h3>
-      <p id="accessText">${esc(accessText())}</p></div>
-      <div class="row"><button class="pill" id="issue">${me.key ? 'Replace' : 'Create'} token</button>${me.key ? '<button class="pill" id="revoke">Revoke</button>' : ''}</div></div>`,
-  )}${section(
-    'Appearance',
-    `<div class="setting"><label for="theme">Theme</label><select id="theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></div>`,
-  )}${
-    me.views.length
-      ? section(
-          'Saved views',
-          `<div class="setting"><div class="row">${me.views.map((v, i) => `<button class="tag" data-view="${i}" aria-label="Remove ${esc(v.name)}">${esc(v.name)}${icon('x')}</button>`).join('')}</div></div>`,
-        )
-      : ''
-  }${section('Account', `<div class="setting"><h3><b class="avatar">${esc(me.name.slice(0, 1).toUpperCase())}</b>${esc(me.name)}</h3><button class="pill" id="logout">Sign out</button></div>`)}</div>`
-  $('theme').value = localStorage.cpTheme || 'system'
-  $('theme').onchange = () => {
-    localStorage.cpTheme = $('theme').value
+  const section = (id, title, body, extra = '') =>
+    `<section id="${id}"><div class="section-head"><h2>${title}</h2>${extra}</div>${body}</section>`
+  page.innerHTML = `<div class="settings">
+    ${section('connections', 'Connections', `<div class="pref-group" id="connectionList">${connectionList()}</div>`,
+      `<button class="pill" id="status">${icon('refresh-cw')}Refresh</button>`)}
+    ${section('access', 'Model access', accessSettings())}
+    ${section('general', 'General', generalSettings())}
+  </div>`
+  $('theme').onchange = (e) => {
+    localStorage.cpTheme = e.target.value
     applyTheme()
   }
-  $('status').onclick = refresh
-  bindGithub()
-  bindKeep(page)
-  icons()
-  $('issue').onclick = async () => {
-    if (me.key && !confirm('Replace the current token? Clients using it will lose access.')) return
-    const { token } = await api('/key', {})
-    me.key = true
-    settings()
-    show(
-      'Copy your token',
-      '<p class="muted">This token is shown once.</p><input readonly id="token" value="' + esc(token) + '">',
-    )
-    $('token').select()
-  }
-  if ($('revoke'))
-    $('revoke').onclick = async () => {
-      await api('/key', { revoke: true })
-      await refresh()
-    }
-  $('logout').onclick = async () => {
+  $('status').onclick = (e) => busy(e.currentTarget, refresh, null)
+  $('access').onchange = changeModelAccess
+  $('logout').onclick = () => confirmSetting('Sign out?', `You’re signed in as ${me.name}.`, 'Sign out', async () => {
     await api('/logout', {})
     location.replace('/')
+  })
+  page.onclick = (e) => {
+    const b = e.target.closest('button')
+    if (!b) return
+    if (b.dataset.panel) openDrawer(b.dataset.panel)
+    if (b.dataset.retry) syncSource(b, b.dataset.retry)
+    if (b.dataset.view !== undefined) {
+      const view = me.views.find(v => v.id === b.dataset.view)
+      if (view) deleteView(view)
+    }
   }
-  page.querySelectorAll('[data-view]').forEach(
-    (b) =>
-      (b.onclick = async () => {
-        await api('/view', { name: me.views[b.dataset.view].name })
-        await refresh()
-      }),
-  )
-  page.querySelectorAll('[data-action]').forEach(
-    (b) =>
-      (b.onclick = async () => {
-        const el = b.closest('[data-source]'),
-          source = el.dataset.source,
-          action = b.dataset.action
-        if (action === 'disconnect') return disconnectSource(source)
-        if (action === 'connect')
-          await api('/connect', { source, token: el.querySelector('input').value.trim() })
-        else await api('/source', { source, disconnect: action === 'disconnect' })
-        await refresh()
-      }),
-  )
+  if (drawer.open) renderDrawer()
+  else icons()
 }
+
+// Use a separate native dialog so confirmations can open over a connection without losing its state.
+const drawerBody = $('drawerBody')
+function openDrawer(key) {
+  if (!inSettings() || !me || $('shell').hidden) return
+  drawer.dataset.panel = key
+  $('drawerMessage').textContent = ''
+  renderDrawer()
+  if (!drawer.open) drawer.showModal()
+  drawer.scrollTop = 0
+  $('drawerClose').focus({ preventScroll: true })
+}
+function closeDrawer() {
+  ghDraft = null
+  drawer.close()
+}
+$('drawerClose').onclick = closeDrawer
+$('drawerBack').onclick = () => {
+  ghDraft = null
+  openDrawer('add')
+}
+drawer.oncancel = () => { ghDraft = null }
+drawer.onclose = () => {
+  if (drawer.open) return
+  ghDraft = null
+  drawerBody.replaceChildren()
+  delete drawer.dataset.panel
+}
+drawer.onclick = (e) => {
+  if (e.target === drawer && e.clientX < drawer.getBoundingClientRect().left) closeDrawer()
+}
+function addConnections() {
+  const code = (name) => `<code>${name}</code>`
+  const url = (name, what) => `Set ${code(name)} to the URL of your ${what}.`
+  const hints = {
+    linkding: url('LINKDING_URL', 'Linkding server'),
+    x: url('ARCHIVE_URL', 'X archive'),
+    pinterest: url('PINTEREST_ARCHIVE_URL', 'Pinterest archive'),
+    cosmos: url('COSMOS_ARCHIVE_URL', 'Cosmos archive'),
+    youtube: 'YouTube isn’t available on this server yet. Ask your Hyperboard administrator to enable it.',
+    raindrop: `Create an app in Raindrop integration settings, then set ${code('RAINDROP_CLIENT_ID')} and ${code('RAINDROP_CLIENT_SECRET')}.`,
+  }
+  const open = connectionChoices().filter((key) => !connection(key))
+  const group = (label, rows, foot = '') => rows.length
+    ? `<div class="add-group"><h3 class="pref-label">${label}</h3><div class="pref-group">${rows.join('')}</div>${foot}</div>`
+    : ''
+  const ready = open.filter((key) => me.enabled.includes(key))
+    .map((key) => prefLink(key, sourceIcon(key), connectionName(key)))
+  const setup = open.filter((key) => !me.enabled.includes(key)).map((key) =>
+    `<details><summary class="pref-row">${tile(sourceIcon(key))}${prefText(connectionName(key))}<span class="pref-arrow">${icon('chevron-down')}</span></summary><p>${hints[key] || 'Not enabled on this server.'}</p></details>`)
+  return group('Ready to connect', ready)
+    + group('Needs server setup', setup, '<p class="pref-caption">Set the variables for your source on the server, then restart Hyperboard.</p>')
+}
+function tokenSettings() {
+  return `<div class="pref-group general">
+    <div class="pref-row">${prefText('MCP endpoint', esc(location.origin + '/mcp'))}</div>
+    <div class="pref-row">${prefText('Read-only bearer token', 'Clients can search and read the sources you share.')}</div>
+  </div><div class="row"><button class="pill" id="issue">${me.key ? 'Replace' : 'Create'} token</button>
+  ${me.key ? '<button class="pill destructive" id="revoke">Revoke</button>' : ''}</div>`
+}
+function issueToken(b) {
+  busy(b, async () => {
+    const result = await api('/key', {})
+    if (!result) return
+    me.key = true
+    closeDrawer()
+    if (inSettings()) settings()
+    show('Copy your token', '<p class="muted">This token is shown once.</p><input readonly id="token" value="' + esc(result.token) + '">')
+    $('token').select()
+  }, null)
+}
+function syncSource(button, source) {
+  busy(button, async () => {
+    if (await api('/source', { source })) await refresh()
+  }, null)
+}
+
+function setupSource(key) {
+  if (key === 'youtube' && !me.enabled.includes('youtube'))
+    return '<p>YouTube isn’t available on this server yet. Ask your Hyperboard administrator to enable it.</p>'
+  if (key === 'youtube')
+    return `<p>Sync liked videos and playlists you own, including private and unlisted playlists. New playlists sync automatically. You can exclude individual playlists after connecting.</p>
+      <p>Hyperboard only reads your YouTube account. Agent access starts off.</p>
+      <div class="row"><button class="primary" id="connectYoutube">Continue with Google</button></div>`
+  const intro = ['linkding', 'cosmos', 'raindrop', 'github'].includes(key)
+    ? '<p>Removed items with your notes or tags stay in Local by default. You can change this after connecting.</p>' : ''
+  if (key === 'github')
+    return `<p>Import public starred repositories, READMEs and previews. Hyperboard never changes anything on GitHub.</p>${intro}${ghFlow()}`
+  const access = toggleRow('draftModels', 'Model access',
+    'Agents with your token can search and read saved items from ' + connectionName(key) + '. Notes stay private.', true)
+  if (key === 'raindrop')
+    return `<p>Import your bookmarks, folders, notes and highlights. Shared collections are excluded. Hyperboard only reads your account.</p>${intro}${access}
+      <div class="row"><a class="primary" id="connectRaindrop" href="/raindrop/connect">Connect Raindrop</a></div>`
+  return `${intro}${access}<form id="connectSource" class="row">
+    <input type="password" aria-label="${connectionName(key)} token" placeholder="${key === 'linkding' ? 'Linkding API' : 'Archive read'} token" required autocomplete="off">
+    <button class="pill" data-action="connect">Connect</button></form>`
+}
+function keepDescription(key, on) {
+  const content = ['linkding', 'raindrop', 'youtube'].includes(key) ? 'link and details' : 'saved copy'
+  return on ? `Items with your notes or tags keep their ${content} when removed at the source.`
+    : 'Items with your notes or tags go to the Bin without media when removed at the source.'
+}
+function keepRow(key, c) {
+  if (typeof c.keepLocal !== 'boolean') return prefText('Removed items', 'Items with your notes or tags go to the Bin.')
+  return toggleRow('keep-' + key, 'Keep removed items in Local', keepDescription(key, c.keepLocal), c.keepLocal)
+}
+function sourceStatus(c) {
+  const gh = c.source === 'github'
+  const status = c.running ? 'Syncing…' : syncProblem(c) ? esc(c.message) : gh && c.last ? 'Stars synced' : esc(c.message || 'Not synced yet')
+  const last = c.last ? (syncProblem(c) ? 'Last successful sync ' : 'Synced ') + ago(c.last) : ''
+  const meta = [gh ? plural(c.imported, 'repository', 'repositories') : '', last].filter(Boolean).join(' · ')
+  const symbol = c.running ? 'loader-circle' : syncProblem(c) ? 'circle-alert' : 'check'
+  return `<div class="pref-row ${syncProblem(c) ? 'failed' : ''}">
+    ${tile(icon(symbol))}${prefText(status, meta)}
+    <button class="pill" data-action="sync" ${c.running ? 'disabled' : ''}>Sync now</button></div>
+    ${gh ? `<div class="gh-status" id="ghStatus">${ghStatus(c)}</div>` : ''}
+    ${c.source === 'raindrop' && raindropAttention() ? '<a class="pill" href="/raindrop/connect">Reconnect Raindrop</a>' : ''}`
+}
+function connectedSource(key, c) {
+  const access = `<button class="pref-row" data-access>${prefText('Model access')}
+      <span class="muted">${c.models ? 'On' : 'Off'}</span>${arrow()}</button>`
+  const github = key === 'github'
+  const renewing = ghDraft?.mode === 'renew'
+  return `<div class="pref-group" id="sourceStatus">${sourceStatus(c)}</div>
+    <div class="pref-group general"><div class="pref-row">${keepRow(key, c)}</div>${access}</div>
+    ${key === 'youtube' ? youtubeSettings(c) : ''}
+    ${github ? `<div class="pref-group"><div class="pref-row">${prefText('GitHub token', '@' + esc(c.login))}
+      <button class="pill" data-gh="renew" id="ghRenew" aria-expanded="${renewing}">Renew token</button></div></div>
+      ${renewing ? ghFlow() : ''}` : ''}
+    <div class="row"><button class="pill destructive" data-action="disconnect" ${c.running ? 'disabled' : ''}>Disconnect</button></div>`
+}
+function pinterestPanel(connected) {
+  const enabled = me.enabled.includes('pinterestDirect')
+  return `<div class="setting">
+    <div id="pinterestResult" role="status"></div>
+    ${enabled ? `<p>To use a different account, switch accounts on <a href="https://www.pinterest.com/" target="_blank" rel="noopener noreferrer">Pinterest</a> before continuing.</p>
+      <p>Hyperboard checks your profile, boards and Pins. No Pins are saved or shared with agents.</p>
+      <div class="row"><button class="primary" id="connectPinterest">${connected ? 'Change account' : 'Continue with Pinterest'}</button>
+      ${connected ? '<button class="pill" id="checkPinterest">Check access</button>' : ''}</div>` :
+      '<p>Configure the Pinterest app on the server to check access.</p>'}
+    ${connected ? '<div class="row"><button class="pill destructive" id="disconnectPinterest">Disconnect</button></div>' : ''}
+  </div>`
+}
+async function checkPinterest(ticket) {
+  const result = $('pinterestResult')
+  result.textContent = 'Checking Pinterest access…'
+  for (const b of drawerBody.querySelectorAll('button')) b.disabled = true
+  try {
+    const data = await api(ticket ? '/pinterest/finish' : '/pinterest/check', ticket ? { ticket } : {})
+    if (!data) return
+    const showing = result.isConnected
+    if (ticket) await refresh()
+    if (!showing || !$('pinterestResult')) return
+    $('pinterestResult').textContent = [data.username ? '@' + data.username : 'Connected',
+      Number.isInteger(data.boards) && plural(data.boards, 'board'),
+      Number.isInteger(data.pins) && plural(data.pins, 'Pin')].filter(Boolean).join(' · ')
+  } catch (error) {
+    result.innerHTML = `<p class="error" role="alert">${esc(error.message)}</p>`
+  } finally {
+    if (result.isConnected) for (const b of drawerBody.querySelectorAll('button')) b.disabled = false
+  }
+}
+function renderDrawer() {
+  const key = drawer.dataset.panel
+  const c = connection(key)
+  const account = c?.login ? '@' + c.login : c?.account
+  $('drawerBack').hidden = !!c || key === 'add' || key === 'token'
+  $('drawerTitle').innerHTML = key === 'add' ? 'Add connection' : key === 'token' ? 'MCP token'
+    : tile(sourceIcon(key)) + connectionName(key) + (account ? ` <span class="muted">${esc(account)}</span>` : '')
+  if (key === 'add') drawerBody.innerHTML = addConnections()
+  else if (key === 'token') drawerBody.innerHTML = tokenSettings()
+  else if (key === 'pinterestDirect') drawerBody.innerHTML = pinterestPanel(c)
+  else {
+    const error = key === 'raindrop' && raindropNotice === 'error'
+      ? '<p class="error" role="alert">Raindrop couldn’t be connected. Check your account and try again.</p>' : ''
+    drawerBody.innerHTML = `<div class="setting" data-source="${key}">${error}${c ? connectedSource(key, c) : setupSource(key)}</div>`
+    if (key === 'github') bindGithub()
+    if ($('connectRaindrop')) $('draftModels').onchange = (e) => {
+      $('connectRaindrop').href = '/raindrop/connect?models=' + Number(e.target.checked)
+    }
+    if ($('connectSource')) $('connectSource').onsubmit = (e) => {
+      e.preventDefault()
+      const token = e.target.querySelector('input').value.trim()
+      busy(e.submitter, async () => {
+        if (await api('/connect', { source: key, token, models: $('draftModels').checked })) await refresh()
+      }, null)
+    }
+    if ($('keep-' + key)) bindKeep(key)
+  }
+  icons()
+}
+drawerBody.onclick = (e) => {
+  const b = e.target.closest('button')
+  if (!b) return
+  const key = drawer.dataset.panel
+  if (b.dataset.panel) openDrawer(b.dataset.panel)
+  if (b.dataset.action === 'sync') syncSource(b, key)
+  if (b.dataset.action === 'disconnect') disconnectSource(key)
+  if (b.hasAttribute('data-access')) {
+    closeDrawer()
+    const input = $('access').querySelector(`[data-models="${key}"]`)
+    input?.scrollIntoView({ block: 'center' })
+    input?.focus({ preventScroll: true })
+  }
+  if (b.id === 'connectYoutube') busy(b, async () => {
+    const start = await api('/youtube/start', {})
+    if (start) location.assign(start.url)
+  }, null)
+  if (b.id === 'savePlaylists') busy(b, async () => {
+    const excluded = [...drawerBody.querySelectorAll('[data-sync-list]:not(:checked)')].map(el => el.dataset.syncList)
+    if (await api('/source', { source: 'youtube', excluded })) await refresh()
+  }, null)
+  if (b.id === 'connectPinterest') busy(b, async () => {
+    const start = await api('/pinterest/start', {})
+    if (start) location.assign(start.url)
+  }, null)
+  if (b.id === 'checkPinterest') checkPinterest()
+  if (b.id === 'disconnectPinterest')
+    confirmSetting('Disconnect Pinterest?', 'This removes the saved sign-in from Hyperboard. You can also revoke access in Pinterest settings.', 'Disconnect', () =>
+      busy(b, async () => {
+        if (!await api('/pinterest/disconnect', {})) return
+        closeDrawer()
+        await refresh()
+        notify('Pinterest disconnected')
+      }, null))
+  if (b.id === 'issue') {
+    if (!me.key) return issueToken(b)
+    confirmSetting('Replace token?', 'Clients using the current token will need the new one.', 'Replace token', () => issueToken(b))
+  }
+  if (b.id === 'revoke')
+    confirmSetting('Revoke token?', 'Clients using this token will lose access immediately.', 'Revoke', () =>
+      busy(b, async () => {
+        if (!await api('/key', { revoke: true })) return
+        closeDrawer()
+        await refresh()
+        notify('Token revoked')
+      }, null))
+}
+
+function bindKeep(key) {
+  const input = $('keep-' + key)
+  input.onchange = async () => {
+    const on = input.checked
+    input.disabled = true
+    try {
+      if (!await api('/source', { source: key, keepLocal: on })) return
+      const c = connection(key)
+      if (c) c.keepLocal = on
+      input.closest('label').querySelector('small').textContent = keepDescription(key, on)
+    } catch (error) {
+      input.checked = !on
+      notify(error.message)
+    } finally {
+      input.disabled = false
+      input.focus({ preventScroll: true })
+    }
+  }
+}
+let raindropNotice = null
 // GitHub Stars connection. The token stays in memory only until it's submitted or the flow is cancelled.
 let ghDraft = null
-const ghRow = () => $('settingsPage').querySelector('[data-source="github"]')
+const ghRow = () => drawerBody.querySelector('[data-source="github"]')
 const toggleRow = (id, title, text, on) =>
   `<label class="toggle"><span><b>${title}</b><small>${text}</small></span><input type="checkbox" role="switch" class="switch" id="${id}"${on ? ' checked' : ''}></label>`
 const MODEL_TEXT =
@@ -1883,20 +2428,13 @@ function ghStatus(g) {
     lines.push(
       `<div class="progress-line"><div><span>READMEs and previews</span><span class="muted">${count(imported - pending)} of ${count(imported)}</span></div><progress max="${Math.max(imported, 1)}" value="${imported - pending}" aria-label="READMEs and previews archived"></progress></div>`,
     )
-  const alert = githubAttention()
   const facts = [
-    !alert && g.message ? esc(g.message) : '',
-    g.running ? '' : plural(imported, 'repository', 'repositories'),
-    g.issues ? `${count(g.issues)} retrying` : '',
-    g.unavailable ? `${count(g.unavailable)} unavailable on GitHub` : '',
-    g.running ? '' : g.last ? 'Synced ' + ago(g.last) : 'Not synced yet',
+    g.issues ? 'Retry scheduled for ' + plural(g.issues, 'repository', 'repositories') : '',
+    g.unavailable ? count(g.unavailable) + ' unavailable on GitHub' : '',
     !g.running && future(g.due) ? 'Next check ' + future(g.due) : '',
+    g.issues && !g.running ? '<button class="link" data-action="sync">Retry now</button>' : '',
   ].filter(Boolean)
-  return `${
-    alert
-      ? `<p class="notice warn">${icon('triangle-alert')}<span>${esc(g.message)}</span><button class="link" data-gh="renew">Renew token</button></p>`
-      : ''
-  }${lines.join('')}<p>${facts.join(' · ')}${g.issues && !g.running ? ` · <button class="link" data-gh="sync">Retry now</button>` : ''}</p>`
+  return lines.join('') + (facts.length ? `<p>${facts.join(' · ')}</p>` : '')
 }
 function ghFlow() {
   const g = githubSource()
@@ -1917,25 +2455,9 @@ function ghFlow() {
     </ol>
     <p class="error" role="alert" id="ghError"></p></form>`
 }
-function githubRow() {
-  const g = githubSource()
-  const title = `<h3>${ghLogo}GitHub Stars${g ? `<span class="muted login">@${esc(g.login)}</span>` : ''}</h3>`
-  if (!g && !me.enabled.includes('github'))
-    return `<div class="setting" data-source="github"><div class="summary">${title}<p>GitHub Stars isn't enabled on this server.</p></div></div>`
-  if (!g)
-    return `<div class="setting github" data-source="github"><div class="summary">${title}<p>Public starred repositories with READMEs and previews. Read-only: Hyperboard never changes anything on GitHub.</p><p>${KEEP_SETUP}</p></div>${ghFlow()}</div>`
-  const renewing = ghDraft?.mode === 'renew'
-  return `<div class="setting github connected" data-source="github"><div class="summary">${title}<div class="gh-status" id="ghStatus">${ghStatus(g)}</div></div>
-    <div class="row"><button class="pill" data-gh="sync"${g.running ? ' disabled' : ''} title="Check for new stars and retry failed downloads">Sync now</button><button class="pill" data-gh="renew" id="ghRenew" aria-expanded="${renewing}">Renew token</button><button class="pill" data-gh="disconnect">Disconnect</button></div>
-    ${renewing ? ghFlow() : ''}${keepRow('github', g)}${toggleRow('ghModels', 'Model access', MODEL_TEXT, g.models)}</div>`
-}
 function rerenderGithub(focus) {
-  const row = ghRow()
-  if (!row) return
-  row.outerHTML = githubRow()
-  bindGithub()
-  bindKeep(ghRow())
-  icons()
+  if (!drawer.open || !ghRow()) return
+  renderDrawer()
   if (focus) (typeof focus === 'string' ? $(focus) : ghRow().querySelector(focus.selector))?.focus()
 }
 // Disable a control while its request runs and report failures next to it.
@@ -1965,18 +2487,8 @@ function bindGithub() {
     const b = e.target.closest('[data-gh]')
     if (!b || b.disabled) return
     const action = b.dataset.gh
-    if (action === 'sync')
-      busy(
-        b,
-        async () => {
-          await api('/source', { source: 'github' })
-          notify('Checking GitHub for new stars')
-          await refresh()
-        },
-        null,
-      )
-    else if (action === 'renew') {
-      ghDraft = ghDraft?.mode === 'renew' && b.id === 'ghRenew' ? null : { mode: 'renew' }
+    if (action === 'renew') {
+      ghDraft = ghDraft?.mode === 'renew' ? null : { mode: 'renew' }
       rerenderGithub(ghDraft ? 'ghToken' : 'ghRenew')
     } else if (action === 'cancel') {
       ghDraft = null
@@ -1984,8 +2496,7 @@ function bindGithub() {
     } else if (action === 'back') {
       ghDraft = { ...ghDraft, account: null, token: '' }
       rerenderGithub('ghToken')
-    } else if (action === 'disconnect') disconnectSource('github')
-    else if (action === 'connect') connectGithub(b)
+    } else if (action === 'connect') connectGithub(b)
   }
   if ($('ghToken')) {
     $('ghToken').value = ghDraft?.token || ''
@@ -2001,31 +2512,48 @@ function bindGithub() {
       }
       busy(e.submitter, async () => {
         const account = await api('/github/check', { token })
-        if (!account) return
+        if (!account || !row.isConnected || !drawer.open || $('ghToken').value.trim() !== token) return
         ghDraft = { mode: g ? 'renew' : 'connect', models: true, ...ghDraft, token, account }
         rerenderGithub({ selector: '[data-gh="connect"]' })
       })
     }
   if ($('ghDraftModels')) $('ghDraftModels').onchange = (e) => (ghDraft = { ...ghDraft, models: e.target.checked })
-  if ($('ghModels'))
-    $('ghModels').onchange = async (e) => {
-      const input = e.target
-      const on = input.checked
-      input.disabled = true
-      try {
-        await api('/source', { source: 'github', models: on })
-        const source = githubSource()
-        if (source) source.models = on
-        if ($('accessText')) $('accessText').textContent = accessText()
-        notify(on ? 'Model access on for GitHub Stars' : 'Model access off for GitHub Stars')
-      } catch (error) {
-        input.checked = !on
-        notify(error.message)
-      } finally {
-        input.disabled = false
-        input.focus()
-      }
+}
+async function changeModelAccess(e) {
+  const input = e.target
+  const privateLists = input.id === 'ytPrivate'
+  const key = privateLists ? 'youtube' : input.dataset.models
+  const on = input.checked
+  input.disabled = true
+  try {
+    const update = privateLists ? { youtubePrivate: on } : { models: on }
+    if (!await api('/source', { source: key, ...update })) return
+    accessRevision++
+    const source = connection(key)
+    if (privateLists) {
+      source.youtubePrivate = on
+      notify('Private and unlisted playlist access ' + (on ? 'on' : 'off'))
+      return
     }
+    if (source) source.models = on
+    if (key === 'youtube') {
+      $('ytPrivateRow').hidden = !on
+      if (!on) $('ytPrivate').checked = source.youtubePrivate = false
+    }
+    if (drawer.open && drawer.dataset.panel === key) updateDrawerAccess(source)
+    notify(`Model access ${on ? 'on' : 'off'} for ${connectionName(key)}`)
+  } catch (error) {
+    input.checked = !on
+    notify(error.message)
+  } finally {
+    input.disabled = false
+    if (document.activeElement === document.body) input.focus({ preventScroll: true })
+  }
+}
+let accessRevision = 0
+function updateDrawerAccess(source) {
+  const value = drawer.querySelector('[data-access] .muted')
+  if (source && value) value.textContent = source.models ? 'On' : 'Off'
 }
 function connectGithub(button) {
   const g = githubSource()
@@ -2042,6 +2570,7 @@ function connectGithub(button) {
 function renewGithub() {
   ghDraft = { mode: 'renew' }
   openSettings()?.then(() => {
+    openDrawer('github')
     const input = $('ghToken')
     if (!input) return
     input.scrollIntoView({ block: 'center' })
@@ -2065,7 +2594,7 @@ function disconnectSource(source) {
     `${who ? `<p class="muted">${who}</p>` : ''}
     <ul class="outcomes">
       <li>${icon('trash-2')}<span><b>Items with your notes or personal tags</b> move to the Bin as private, read-only references without media. If you reconnect and they're still there, they're restored automatically.</span></li>
-      <li>${icon('circle-minus')}<span><b>Everything else</b> leaves Hyperboard${keepRow(source, c) ? ', even with Keep removed items in Local on' : ''}. ${github ? "Hidden status and GitHub topics alone don't" : "Hidden status alone doesn't"} keep an item.</span></li>
+      <li>${icon('circle-minus')}<span><b>Everything else</b> leaves Hyperboard${typeof c.keepLocal === 'boolean' ? ', even with Keep removed items in Local on' : ''}. ${github ? "Hidden status and GitHub topics alone don't" : "Hidden status alone doesn't"} keep an item.</span></li>
       <li>${icon('shield-check')}<span><b>Nothing changes ${github ? 'on GitHub' : 'in ' + label}.</b> Hyperboard stops syncing. You can reconnect anytime.</span></li>
     </ul>
     <div class="row end"><button class="pill" id="keep" autofocus>Cancel</button><button class="primary danger" id="drop">Disconnect</button></div>`,
@@ -2082,6 +2611,7 @@ function disconnectSource(source) {
       if (github) ghDraft = null
       if (source === 'raindrop') resetFolders()
       modal.close()
+      closeDrawer()
       notify(`${label} disconnected`)
       await refresh()
     } catch (error) {
@@ -2121,6 +2651,7 @@ function watch(delay) {
 }
 async function poll() {
   if (document.hidden || !me || $('shell').hidden) return
+  const revision = accessRevision
   const before = githubSource()
   const stars = hasStars()
   const attention = githubAttention()
@@ -2128,14 +2659,16 @@ async function poll() {
   const binBefore = me.binCount
   const hadRaindrop = !!raindropSource()
   const raindropLast = raindropSource()?.last
+  const youtubeBefore = connection('youtube')
   let next
   try {
-    next = await api('/me')
+    next = await api('/me?tags=0')
   } catch {
     quietPolls++
     return watch()
   }
   if (!next) return
+  if (revision !== accessRevision) return watch()
   me = next
   fetched = Date.now()
   const g = githubSource()
@@ -2144,32 +2677,36 @@ async function poll() {
   quietPolls = changed ? 0 : quietPolls + 1
   folderCheck()
   if (inSettings()) {
-    const row = ghRow()
-    const typing = row?.contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox])')
-    const busyElsewhere =
-      modal.open || !!ghDraft || document.activeElement?.matches?.('input:not([type=checkbox]), select, textarea')
-    if (othersChanged && !busyElsewhere) {
-      // Re-render the page and return focus to the same control.
-      const focused = $('settingsPage').contains(document.activeElement) ? document.activeElement : null
-      const id = focused?.id
-      const action = focused?.dataset?.action
-      const source = focused?.closest('[data-source]')?.dataset.source
-      settings()
-      if (id) $(id)?.focus()
-      else if (action && source)
-        $('settingsPage').querySelector(`[data-source="${source}"] [data-action="${action}"]:not(:disabled)`)?.focus()
-    } else if (row && !!g !== row.classList.contains('connected')) {
-      if (!ghDraft && !typing) settings()
-    } else if (g && $('ghStatus') && changed) {
-      $('ghStatus').innerHTML = ghStatus(g)
-      const sync = row.querySelector('.row [data-gh="sync"]')
-      if (sync && !sync.hasAttribute('aria-busy')) sync.disabled = !!g.running
+    for (const input of document.querySelectorAll('#access [data-models]:enabled'))
+      input.checked = !!connection(input.dataset.models)?.models
+    if ($('ytPrivate') && !$('ytPrivate').disabled && !$('access').querySelector('[data-models=youtube]:disabled')) {
+      $('ytPrivateRow').hidden = !connection('youtube')?.models
+      $('ytPrivate').checked = !!connection('youtube')?.youtubePrivate
+    }
+    if (drawer.open) updateDrawerAccess(connection(drawer.dataset.panel))
+    // Poll status in place. Never rebuild the token form or a confirmation dialog.
+    if (changed && $('connectionList')) {
+      const active = document.activeElement
+      const list = $('connectionList')
+      const focus = list.contains(active) ? active.closest('button') : null
+      list.innerHTML = connectionList()
+      if (focus) {
+        const key = focus.dataset.panel || focus.dataset.retry
+        const target = focus.dataset.retry && list.querySelector(`[data-retry="${key}"]`)
+        ;(target || list.querySelector(`[data-panel="${key}"]`))?.focus({ preventScroll: true })
+      }
+      const c = connection(drawer.dataset.panel)
+      if (drawer.open && c?.source === 'youtube' && youtubeBefore?.running !== c.running) renderDrawer()
+      if (drawer.open && c && $('sourceStatus')) {
+        $('sourceStatus').innerHTML = sourceStatus(c)
+        drawer.querySelector('[data-action=disconnect]').disabled = !!c.running
+      }
       icons()
     }
   } else {
     if (stars !== hasStars() || hadRaindrop !== !!raindropSource()) header(false)
     if (attention !== githubAttention() || othersChanged || binBefore !== me.binCount) rail()
-    const showsStars = !filters.source || filters.source === 'github' || filters.source === 'local'
+    const showsStars = includesSource('github') || includesSource('local')
     const arrived =
       before && g && (g.imported > before.imported || (before.running && !g.running) || (before.pending > 0 && !g.pending))
     if (arrived && showsStars) {
@@ -2185,13 +2722,20 @@ async function poll() {
       if (quiet && (Date.now() - lastReload > 20000 || !g.running)) reloadFeed()
       else if (!quiet) freshStars = true
     }
+    if (youtubeBefore?.running && !connection('youtube')?.running && includesSource('youtube') &&
+        !paged && !modal.open && !selected.size && Math.max(panel.scrollTop, scrollY) < 40 &&
+        !document.activeElement?.matches('input')) {
+      header(false)
+      if (inGallery()) renderGallery()
+      else reloadFeed()
+    }
     // A finished Raindrop import (e.g. after the OAuth redirect) fills the feed when the reader is idle.
     const raindropDone = raindropSource()?.last
     if (
       raindropDone && raindropDone !== raindropLast &&
-      (!filters.source || filters.source === 'raindrop') &&
+      includesSource('raindrop') &&
       !paged && Math.max(panel.scrollTop, scrollY) < 40 && !modal.open && !selected.size &&
-      !filters.q && document.activeElement !== $('search')
+      !filters.q && !activeView?.rules.q && document.activeElement !== $('search')
     )
       reloadFeed()
     syncStrip()
@@ -2211,7 +2755,7 @@ function reloadFeed() {
 function syncStrip() {
   const el = $('sync')
   const g = githubSource()
-  const tab = !filters.source || filters.source === 'github'
+  const tab = includesSource('github')
   const importing = !!g?.running && !g.last
   const archiving = filters.source === 'github' && g?.pending > 0
   const show = !!g && tab && !inSettings() && (importing || archiving || freshStars)
@@ -2240,11 +2784,11 @@ function syncStrip() {
       syncStrip()
       $('feed').querySelector('article')?.focus({ preventScroll: true })
     }
-  $('syncSettings').onclick = openSettings
+  $('syncSettings').onclick = () => openSettings().then(() => openDrawer('github'))
   icons()
 }
 async function refresh() {
-  me = await api('/me')
+  me = await api('/me?tags=0')
   if (!me) return
   fetched = Date.now()
   folderCheck()
@@ -2260,7 +2804,7 @@ document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState !== 'visible' || !me || Date.now() - fetched < 60000) return
   if (modal.open || selected.size || pop.matches(':popover-open') || inSettings()) return
   if (Math.max(panel.scrollTop, scrollY) > 40 || paged) {
-    me = await api('/me')
+    me = await api('/me?tags=0')
     fetched = Date.now()
     return rail()
   }
@@ -2270,6 +2814,10 @@ document.addEventListener('visibilitychange', async () => {
 $('feed').onclick = (e) => {
   const el = e.target.closest('article')
   if (!el) return
+  if (e.target.closest('a.yt-image')) {
+    if (!selected.size && !e.shiftKey) return
+    e.preventDefault()
+  }
   if (e.shiftKey && anchor?.isConnected) {
     const tiles = [...$('feed').querySelectorAll('article')]
     const [from, to] = [tiles.indexOf(anchor), tiles.indexOf(el)].sort((a, b) => a - b)
@@ -2282,15 +2830,25 @@ $('feed').onkeydown = (e) => {
   if (e.key === 'Enter') openItem(idOf(e.target.dataset.id))
   if (e.key === 'x') toggle(e.target)
 }
+function setCombining(enabled) {
+  combining = enabled
+  if ($('combine')) {
+    $('combine').textContent = enabled ? 'Done' : 'Select'
+    $('combine').setAttribute('aria-pressed', String(enabled))
+  }
+  if (!enabled) $('rail').classList.remove('open')
+}
 function toggleRail() {
   if (!mobile.matches) {
+    setCombining(false)
     localStorage.cpCollapsed = document.body.classList.toggle('collapsed') ? '1' : '0'
-  } else $('rail').classList.toggle('open')
+  } else if ($('rail').classList.contains('open')) setCombining(false)
+  else $('rail').classList.add('open')
 }
 $('menu').onclick = toggleRail
-$('scrim').onclick = () => $('rail').classList.remove('open')
+$('scrim').onclick = () => setCombining(false)
 panel.onclick = (e) => {
-  if (!e.target.closest('#menu')) $('rail').classList.remove('open')
+  if (!e.target.closest('#menu') && $('rail').classList.contains('open')) setCombining(false)
 }
 const onScroll = () => {
   checkForMore()
@@ -2299,20 +2857,27 @@ const onScroll = () => {
 }
 panel.addEventListener('scroll', onScroll, { passive: true })
 addEventListener('scroll', onScroll, { passive: true })
-let debounce
-$('search').oninput = (e) => {
+let debounce, editingQuery = false
+$('search').onblur = () => { editingQuery = false }
+$('search').oninput = () => {
   clearTimeout(debounce)
   debounce = setTimeout(() => {
-    const f = { ...filters }
-    if (e.target.value) f.q = e.target.value
-    else delete f.q
-    go(f)
+    refine(currentQuery(), { replace: editingQuery })
+    editingQuery = document.activeElement === $('search')
   }, 220)
 }
+$('search').onkeydown = e => {
+  if (e.key === 'Enter' && debounce) {
+    refine(currentQuery(), { replace: editingQuery })
+    editingQuery = false
+  }
+}
+
 window.onkeydown = (e) => {
   const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)
   if (e.key === 'Escape') {
-    if ($('rail').classList.contains('open')) $('rail').classList.remove('open')
+    if (picker.matches(':popover-open') || pop.matches(':popover-open') || viewMenu.matches(':popover-open')) return
+    if ($('rail').classList.contains('open') || combining) setCombining(false)
     else if (selected.size && !modal.open) clearSelection()
   }
   if (modal.open) {
@@ -2325,12 +2890,22 @@ window.onkeydown = (e) => {
   if ($('shell').hidden || inSettings()) return
   if ((e.key === '/' && !typing) || ((e.metaKey || e.ctrlKey) && e.key === 'k')) {
     e.preventDefault()
-    $('search').focus()
-    $('search').select()
+    picker.hidePopover()
+    pop.hidePopover()
+    setCombining(false)
+    const input = inGallery() ? $('findPlaylist') : $('search')
+    input?.focus()
+    input?.select()
   }
 }
 window.onpopstate = () => {
-  filters = readFilters()
+  setCombining(false)
+  clearTimeout(debounce)
+  debounce = null
+  editingQuery = false
+  viewMenu.hidePopover()
+  picker.hidePopover()
+  pop.hidePopover()
   render()
 }
 document.body.classList.toggle('collapsed', localStorage.cpCollapsed === '1')
@@ -2348,10 +2923,152 @@ document.title = product()
     raindropNotice = result === 'connected' || result === 'error' ? result : null
   }
 }
+const pinterestTicket = new URLSearchParams(location.hash.slice(1)).get('pinterest')
+if (pinterestTicket) history.replaceState({}, '', location.pathname + location.search)
+const youtubeReturn = new URL(location.href)
+const youtubeResult = youtubeReturn.searchParams.get('youtube')
+if (youtubeResult) {
+  youtubeReturn.searchParams.delete('youtube')
+  history.replaceState({}, '', youtubeReturn)
+}
 const returned = raindropNotice
 refresh().then(() => {
   if (!me || $('shell').hidden) return
+  if (youtubeResult && inSettings()) {
+    openDrawer('youtube')
+    notify(own({
+      connected: 'YouTube connected. Syncing your videos…',
+      mismatch: 'Choose the same YouTube channel to reconnect, or disconnect first.',
+      cancelled: 'Sign-in canceled. Your connections are unchanged.',
+      expired: 'This sign-in expired. Please try again.',
+      busy: 'Wait for the current sync to finish and reconnect.',
+    }, youtubeResult) || 'Couldn’t connect YouTube. Check your Google account and try again.')
+  }
+  if (pinterestTicket && inSettings() && me.enabled.includes('pinterestDirect')) {
+    openDrawer('pinterestDirect')
+    return checkPinterest(pinterestTicket)
+  }
   if (returned === 'connected') notify('Raindrop connected. Importing your bookmarks…')
   if (returned === 'error' && inSettings())
-    $('settingsPage').querySelector('[data-source="raindrop"]')?.scrollIntoView({ block: 'center' })
+    openDrawer('raindrop')
 })
+
+// YouTube playlists are a browsing surface. Only the chosen playlist ID or
+// Liked restriction belongs in saved filters and multi-source searches.
+function inGallery() {
+  return filters.source === 'youtube' && new URLSearchParams(location.search).get('gallery') === '1'
+}
+function youtubePlaylist() {
+  return filters.playlist && connection('youtube')?.playlists.find(l => l.id === filters.playlist)
+}
+function youtubeScope(scope, playlist) {
+  const next = currentQuery()
+  delete next.playlist
+  delete next.youtubeLiked
+  if (scope === 'liked') next.youtubeLiked = '1'
+  if (playlist) next.playlist = playlist
+  if (scope === 'gallery') next.gallery = '1'
+  refine(next)
+}
+function youtubeTabs(tabs) {
+  tabs.hidden = false
+  const current = inGallery() || filters.playlist ? 'gallery' : filters.youtubeLiked ? 'liked' : 'all'
+  tabs.innerHTML = [['all', 'All videos'], ['liked', 'Liked', 'thumbs-up'], ['gallery', 'Playlists', 'list-video']]
+    .map(([key, label, symbol]) => `<button data-youtube="${key}" aria-pressed="${current === key}">
+      ${symbol ? icon(symbol) : ''}${label}</button>`).join('') +
+    (filters.playlist ? `<span class="yt-path">/</span><span class="yt-title">${esc(youtubePlaylist()?.title || 'Playlist')}</span>` : '')
+  for (const b of tabs.querySelectorAll('button')) b.onclick = () => youtubeScope(b.dataset.youtube)
+}
+
+async function renderGallery() {
+  const version = seq
+  clips.disconnect()
+  visibleClips.clear()
+  masonry.disconnect()
+  loaded.clear()
+  groupOf.clear()
+  $('feed').replaceChildren()
+  const gallery = $('playlistGallery')
+  gallery.innerHTML = `<label class="lookup">${icon('search')}<input type="search" id="findPlaylist"
+    placeholder="Find a playlist" aria-label="Find a playlist"></label><div class="yt-grid"></div>`
+  icons()
+  const input = $('findPlaylist')
+  const grid = gallery.querySelector('.yt-grid')
+  grid.addEventListener('error', dropArt, true)
+  grid.onclick = e => {
+    const button = e.target.closest('[data-playlist]')
+    if (button) youtubeScope('videos', button.dataset.playlist)
+  }
+  try {
+    const data = await api('/youtube/playlists')
+    if (!data || version !== seq) return
+    const playlists = data.playlists.filter(l => !l.excluded).sort((a, b) => a.title.localeCompare(b.title))
+    const draw = () => {
+      const found = playlists.filter(l => l.title.toLowerCase().includes(input.value.trim().toLowerCase()))
+      $('resultCount').textContent = plural(found.length, 'playlist')
+      grid.innerHTML = found.map(l => `<button data-playlist="${esc(l.id)}">
+        <span class="yt-image">${icon('list-video')}${l.cover ? youtubeImage(l.cover) : ''}
+          <span class="yt-badge">${icon('list-video')}${l.count}</span></span>
+        <span class="yt-title">${esc(l.title)}</span></button>`).join('') ||
+        `<p class="muted">${playlists.length ? 'No matching playlists' :
+          connection('youtube')?.running ? 'Syncing playlists…' : 'No synced playlists yet'}</p>`
+      icons()
+    }
+    input.oninput = draw
+    input.onkeydown = e => {
+      if (e.key === 'Enter') grid.querySelector('button')?.click()
+    }
+    draw()
+  } catch (error) {
+    if (version !== seq) return
+    $('loading').textContent = error.message
+    $('retry').hidden = false
+    $('retry').onclick = render
+  }
+}
+
+function youtubeImage(id) {
+  return `<img loading="lazy" alt="" src="/api/items/${id}/media/0">`
+}
+function youtubeDuration(duration) {
+  const parts = /^P(?:(\d+)D)?T(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$/.exec(duration)
+  if (!parts) return ''
+  const [, days, h, m, s] = parts.map(Number)
+  const hours = (days || 0) * 24 + (h || 0)
+  const two = n => String(n || 0).padStart(2, '0')
+  return (hours ? hours + ':' + two(m) : String(m || 0)) + ':' + two(s)
+}
+function youtubeThumb(p) {
+  const duration = youtubeDuration(p.duration)
+  return `<a class="yt-image" href="${url(p.url)}" target="_blank" rel="noreferrer"
+    aria-label="Watch ${esc(p.title)} on YouTube in a new tab">${sourceIcon('youtube')}
+    ${p.media[0]?.preview ? youtubeImage(p.id) : ''}
+    <span class="yt-badge external">${icon('arrow-up-right')}</span>
+    ${duration ? `<span class="yt-badge">${duration}</span>` : ''}</a>`
+}
+function youtubeCard(p) {
+  return `<article class="yt-video" tabindex="0" data-id="${p.id}" aria-label="Details for ${esc(p.title)}">
+    ${youtubeThumb(p)}<div class="yt-copy"><strong>${esc(p.title)}</strong>
+    <div>${sourceIcon(p.source)}<span>${esc(p.author || 'YouTube')}</span>
+    ${p.likedAt ? `<span title="Liked ${date(p.likedAt)}" aria-label="Liked">${icon('thumbs-up')}</span>` : ''}
+    <time>${short(p.savedAt)}</time></div></div><span class="check" aria-hidden="true">${icon('check')}</span></article>`
+}
+function youtubeInfo(p) {
+  const row = (symbol, title, at) => `<div>${icon(symbol)}<span>${esc(title)}</span><time>${date(at)}</time></div>`
+  return `<div class="yt-info">${youtubeThumb(p)}
+    ${p.likedAt ? row('thumbs-up', 'Liked', p.likedAt) : ''}
+    ${p.playlists.map(l => row('list-video', l.title, l.savedAt)).join('')}</div>`
+}
+
+function youtubeSettings(c) {
+  const lists = c.playlists.map(l => `<label class="pref-row">${prefText(esc(l.title), esc(l.privacy))}
+    <input type="checkbox" class="switch" role="switch" data-sync-list="${esc(l.id)}"
+      ${l.excluded ? '' : 'checked'} ${c.running ? 'disabled' : ''}></label>`).join('')
+  return `${lists ? `<details class="yt-sync">
+    <summary>Synced playlists · ${c.playlists.filter(l => !l.excluded).length} of ${c.playlists.length}</summary>
+    <p class="muted">New playlists sync automatically. Excluding a playlist removes its videos unless they’re liked or saved in another synced playlist.</p>
+    <div class="pref-group general">${lists}</div>
+    <button class="primary" id="savePlaylists" ${c.running ? 'disabled' : ''}>Save playlists</button>
+    </details>` : ''}
+    <div class="row"><button class="pill" id="connectYoutube" ${c.running ? 'disabled' : ''}>Reconnect</button></div>`
+}

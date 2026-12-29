@@ -112,8 +112,8 @@ export async function raindropFixture(t) {
       },
       body: body ? JSON.stringify(body) : undefined,
     })
-  const connect = async () => {
-    const first = await api('/raindrop/connect')
+  const connect = async (models = true) => {
+    const first = await api('/raindrop/connect?models=' + Number(models))
     const location = new URL(first.headers.get('location'))
     assert.equal(location.origin, 'https://raindrop.io')
     assert.equal(location.searchParams.get('redirect_uri'), base + '/raindrop/callback')

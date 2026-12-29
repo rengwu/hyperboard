@@ -38,8 +38,36 @@ test('OAuth state, owned tree, annotation search, grouping, folder filters and m
   assert.deepEqual((await json('/api/items?q=luminous')).items[0].matches, ['Highlight'])
   assert.deepEqual((await json('/api/items?q=commentary')).items[0].matches, ['Note'])
   assert.equal((await api('/raindrop/folders', null, model)).status, 403)
+  const search = async (q) => (await api('/api/items?q=' + q, null, model)).json()
+  const shared = await search('reading')
+  assert.equal(shared.total, 2)
+  assert.equal(info.sources[0].models, true)
+  for (const row of shared.items) {
+    const detail = await (await api('/api/items/' + row.id, null, model)).json()
+    assert.equal(detail.title, row.title)
+    assert.deepEqual(detail.path, row.path)
+    for (const key of ['matches', 'sourceNote', 'highlights', 'note']) {
+      assert.equal(row[key], undefined)
+      assert.equal(detail[key], undefined)
+    }
+  }
+  for (const q of ['luminous', 'commentary', 'margin', 'reading+commentary'])
+    assert.equal((await search(q)).total, 0)
+  await api('/source', { source: 'raindrop', models: false })
+  await connect()
+  assert.equal((await json('/me')).sources[0].models, false)
   assert.equal((await api('/api/items/' + result.items[0].id, null, model)).status, 404)
-  assert.equal((await (await api('/api/items?q=luminous', null, model)).json()).total, 0)
+  assert.equal((await search('reading')).total, 0)
+})
+
+test('Raindrop carries an opt-out through OAuth and token refresh', async (t) => {
+  const { connect, api, model, sync, s } = await raindropFixture(t)
+  await connect(false)
+  s.source(1, 'raindrop', { ...s.source(1, 'raindrop'), expires: 0 })
+  await sync()
+  assert.equal((await (await api('/api/items', null, model)).json()).total, 0)
+  await api('/source', { source: 'raindrop', models: true })
+  assert.equal((await (await api('/api/items', null, model)).json()).total, 4)
 })
 
 test('Account-bound recovery, minimal Bin, permanent delete, disconnect and Local', async (t) => {

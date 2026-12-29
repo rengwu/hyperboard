@@ -1,5 +1,6 @@
 import { mkdirSync, createWriteStream, existsSync, renameSync, rmSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
+import { readFile } from 'node:fs/promises'
 import { pipeline } from 'node:stream/promises'
 import { randomUUID } from 'node:crypto'
 import { check, annotated, savedKey } from './store.js'
@@ -35,6 +36,22 @@ async function fetchMedia(c, id, i, m, preview, range) {
     check(false, 'Cosmos media unavailable. Refresh the source and retry', 409)
   }
   return r
+}
+// Only the JPEG rendition is available to agents, even for a video attachment.
+export async function cosmosPreview(s, owner, p, i) {
+  const m = p.media[i]
+  check(p.source === 'cosmos' && m?.preview && allowed.test(m.mime), 'Unavailable', 404)
+  const path = copyPath(s, owner, m, true)
+  if (existsSync(path)) return readFile(path)
+  const r = await fetchMedia(s.source(owner, 'cosmos'), p.cosmosId, i, m, true)
+  const chunks = []
+  let size = 0
+  for await (const chunk of r.body) {
+    size += chunk.length
+    check(size <= 12 * 1024 * 1024, 'Preview too large', 413)
+    chunks.push(chunk)
+  }
+  return Buffer.concat(chunks)
 }
 export async function sendCosmos(s, req, res, p, preview) {
   check(req.personal && /^\d+$/.test(req.params.i), 'Unavailable', 404)

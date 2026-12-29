@@ -20,7 +20,7 @@
             <i data-lucide="panel-left"></i>
           </button>
           <h1 id="heading"></h1>
-          <div id="segments" class="segments" role="group" aria-label="Source" hidden></div>
+          <span id="resultCount" role="status"></span>
           <div class="spacer"></div>
           <label class="search"
             ><i data-lucide="search"></i
@@ -35,28 +35,61 @@
           ></label>
           <button
             id="filter"
-            class="icon"
+            class="filter-tool"
             popovertarget="filters"
             aria-label="Filters"
-            title="Filters"
+            aria-expanded="false" aria-controls="filters"
           >
-            <i data-lucide="sliders-horizontal"></i>
+            <i data-lucide="sliders-horizontal"></i><span>Filters</span><b id="filterCount" hidden></b>
           </button>
         </header>
         <section id="library">
+          <div id="viewEditor" hidden>
+            <span>Editing filters</span>
+            <button class="pill" id="cancelViewEdit">Cancel</button>
+            <button class="primary" id="saveViewEdit">Save changes</button>
+          </div>
+          <div id="segments" class="segments" role="group" aria-label="Content type" hidden></div>
           <div id="context" class="context" hidden></div>
           <div id="chips" class="chips" role="group" aria-label="Active filters" hidden></div>
           <div id="sync" class="sync" hidden></div>
+          <div id="playlistGallery" hidden></div>
           <div id="feed"></div>
           <div id="loading" class="muted" role="status"></div>
           <button hidden id="retry" class="pill">Retry</button>
         </section>
         <section id="settingsPage" hidden></section>
       </main>
-      <div id="filters" class="menu" popover></div>
+      <div id="filters" class="menu" popover role="group" aria-label="Filters"></div>
+      <div id="viewMenu" class="menu" popover="manual" role="menu" aria-label="Saved view actions">
+        <button class="item" role="menuitem" data-action="rename"><i data-lucide="pencil"></i>Rename</button>
+        <button class="item" role="menuitem" data-action="edit"><i data-lucide="sliders-horizontal"></i>Edit filters</button>
+        <hr>
+        <button class="item" role="menuitem" data-action="delete"><i data-lucide="trash-2"></i>Delete</button>
+      </div>
+      <div id="picker" popover role="dialog" aria-labelledby="pickerTitle">
+        <h2 id="pickerTitle"></h2>
+        <label class="lookup"><i data-lucide="search"></i>
+          <input id="find" type="search" aria-labelledby="pickerTitle" autocomplete="off" />
+        </label>
+        <div id="options"></div>
+      </div>
       <div id="bulk" role="toolbar" aria-label="Selection" hidden></div>
     </div>
     <dialog id="dialog"></dialog>
+    <dialog id="settingsDrawer" aria-labelledby="drawerTitle">
+      <div class="dialog-head">
+        <button class="icon" id="drawerBack" aria-label="Back to Add connection" hidden>
+          <i data-lucide="chevron-left"></i>
+        </button>
+        <h2 id="drawerTitle"></h2>
+        <button class="icon" id="drawerClose" aria-label="Close settings panel" autofocus>
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <div id="drawerBody"></div>
+      <p id="drawerMessage" role="status"></p>
+    </dialog>
     <div id="toast" role="status" hidden></div>
   </body>
 </html>

@@ -88,8 +88,24 @@ test('Cosmos to Hyperboard, collection filters, private media, annotations and o
   const media = (id) => '/api/items/' + id + '/media/0'
   assert.equal((await get(media(one.id))).status, 200)
   assert.equal((await get(media(one.id), { cookie, range: 'bytes=0-10' })).status, 206)
+  assert.deepEqual(Buffer.from(await (await get(media(one.id), model)).arrayBuffer()), image)
+  assert.equal((await get(media(one.id) + '?original=1', model)).status, 403)
+  assert.equal((await get(media(one.id) + '/motion', model)).status, 403)
+  const preview = async () => (await (await fetch(base + '/mcp', {
+    method: 'POST',
+    headers: { ...model, 'Content-Type': 'application/json', Accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({
+      jsonrpc: '2.0', id: 1, method: 'tools/call',
+      params: { name: 'preview', arguments: { id: one.id, index: 0 } },
+    }),
+  })).json()).result
+  assert.deepEqual(Buffer.from((await preview()).content[0].data, 'base64'), image)
+  assert.equal((await (await get('/api/items?collection=1001', model)).json()).total, 3)
+  await post('/source', { source: 'cosmos', models: false })
+  assert.equal((await preview()).isError, true)
   assert.equal((await get(media(one.id), model)).status, 404)
   assert.equal((await (await get('/api/items', model)).json()).total, 0)
+  await post('/source', { source: 'cosmos', models: true })
   assert.equal(existsSync(root + '/hb/media/1/local'), false)
   a.s.set('expired', true)
   await h.jobs.sync(1, 'cosmos')
@@ -102,7 +118,9 @@ test('Cosmos to Hyperboard, collection filters, private media, annotations and o
       .addCookies([{ name: 'cp_collection', url: base, value: cookie.slice(cookie.indexOf('=') + 1) }])
     await p.goto(base)
     await p.locator('#reconnect').waitFor()
-    await p.locator('#rail button').filter({ hasText: 'Studio wall' }).first().click()
+    await p.click('[data-tab=cosmos]')
+    await p.click('[data-picker=collection]')
+    await p.locator('#options button').filter({ hasText: 'Studio wall' }).first().click()
     await p.locator('article img').first().waitFor()
     assert.equal(await p.locator('article').count(), 3)
     assert.equal(new URL(p.url()).searchParams.get('collection'), '1001')

@@ -45,7 +45,7 @@ export async function githubFixture(t) {
     if (hostname !== 'api.github.com') {
       assert.equal(hostname, 'repository-images.githubusercontent.com')
       assert.equal(options.headers.Authorization, undefined)
-      return new Response(image, { headers: { 'content-type': 'image/png' } })
+      return new Response(mock.image || image, { headers: { 'content-type': 'image/png' } })
     }
     assert.equal(options.headers.Authorization, 'Bearer testToken')
     const custom = await mock.intercept?.(pathname, options, searchParams)
@@ -63,7 +63,7 @@ export async function githubFixture(t) {
               visibility: 'PUBLIC',
               nameWithOwner: mock.rows.find((r) => r.repo.id === n)?.repo.full_name,
               usesCustomOpenGraphImage: n === 1,
-              openGraphImageUrl: 'https://repository-images.githubusercontent.com/1/cover',
+              openGraphImageUrl: mock.artwork || 'https://repository-images.githubusercontent.com/1/cover',
             }
           }),
         },

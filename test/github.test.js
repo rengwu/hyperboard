@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import sharp from 'sharp'
 import { githubFixture, star } from './github-fixture.js'
 import { create } from '../server.js'
 
@@ -67,6 +68,33 @@ test('GitHub public metadata, README, artwork, search, model isolation and token
   assert.match((await get(path)).readme, /Unicorns/)
   await api('/edit', { ids: [1], hidden: true })
   assert.equal((await api(path, null, model)).status, 404)
+})
+
+test('GitHub topics stay separate from personal and bookmark tags, including in Local', async (t) => {
+  const { s, api, connect, model } = await githubFixture(t)
+  const get = async (path, token) => (await api(path, null, token)).json()
+  await connect()
+  assert.deepEqual((await get('/me')).tags, [])
+  assert.equal((await get('/api/items?tag=notes', model)).total, 0)
+  assert.equal((await get('/api/items?topic=notes', model)).total, 2)
+  s.transaction(() => s.put(1, 'linkding', 'bookmark', { media: [], tags: ['notes'] }))
+  s.edit(1, [1], { add: '/webdev' })
+  s.edit(1, [2], { add: 'notes' })
+  const checkTags = async () => {
+    const me = await get('/me')
+    assert.deepEqual(me.tags, [{ tag: 'notes', n: 2 }, { tag: '/webdev', n: 1 }])
+    assert.deepEqual(me.github.topics, ['notes', 'reference'])
+    assert.equal((await get('/api/items?tag=notes')).total, 2)
+    assert.equal((await get('/api/items?tag=reference')).total, 0)
+    assert.equal((await get('/api/items?topic=notes&tag=/webdev')).items[0].id, 1)
+    assert.equal((await get('/api/items?topic=notes&tag=notes')).total, 1)
+    assert.equal((await get('/api/items?q=reference')).total, 2)
+  }
+  await checkTags()
+  s.transaction(() => {
+    for (const row of s.all("SELECT * FROM items WHERE source='github'")) s.retire(row, {})
+  })
+  await checkTags()
 })
 
 test('Confirmed unstars retain Local media, disconnect bins only personal work', async (t) => {
@@ -163,6 +191,53 @@ test('Expired credentials, missing artwork access and private transitions fail c
   mock.intercept = null
   await connect()
   assert.equal(s.search(1, {}).total, 2)
+})
+
+test('An oversized GitHub preview finishes without a retry and a replacement can still sync', async t => {
+  const { s, mock, jobs, connect, api } = await githubFixture(t)
+  mock.rows = [star(1)]
+  mock.image = await sharp({
+    create: { width: 5001, height: 5000, channels: 3, background: '#111' },
+  }).png().toBuffer()
+  await connect()
+  await jobs.github.run(1)
+  const status = (await (await api('/me')).json()).sources[0]
+  assert.equal(status.imported, 1)
+  assert.equal(status.pending, 0)
+  assert.equal(status.issues, 0)
+  const item = await (await api('/api/items/1')).json()
+  assert.equal(item.pending, false)
+  assert.match(item.readme, /Unicorns/)
+  assert.deepEqual(item.media, [])
+  assert.equal(s.search(1, { q: 'Unicorns' }, true).total, 1)
+
+  s.run('UPDATE github_cache SET due=0')
+  await jobs.github.run(1)
+  assert.equal(mock.requests.filter(path => path === '/1/cover').length, 1)
+  mock.image = null
+  mock.artwork = 'https://repository-images.githubusercontent.com/1/replacement'
+  s.run('UPDATE github_cache SET due=0')
+  await jobs.github.run(1)
+  assert.equal((await api('/api/items/1/media/0')).status, 200)
+})
+
+test('Transient failures retry in the background without holding open import progress', async t => {
+  const { s, mock, jobs, connect, api } = await githubFixture(t)
+  mock.rows = [star(1)]
+  mock.intercept = path => path.endsWith('/readme') ? new Response(null, { status: 503 }) : null
+  await connect()
+  await jobs.github.run(1)
+  const status = async () => (await (await api('/me')).json()).sources[0]
+  assert.equal((await status()).issues, 1)
+  assert.equal((await status()).pending, 0)
+  assert.equal((await (await api('/api/items/1')).json()).pending, false)
+  assert.ok(s.get('SELECT due FROM github_cache').due > Date.now())
+  mock.intercept = null
+  await jobs.sync(1, 'github')
+  assert.equal((await status()).pending, 1)
+  await jobs.github.run(1)
+  assert.equal((await status()).issues, 0)
+  assert.match((await (await api('/api/items/1')).json()).readme, /Unicorns/)
 })
 
 test('Untrusted artwork, large README and off-site pagination are rejected', async (t) => {

@@ -71,6 +71,7 @@ export function installRaindrop(app, s, jobs, env, request) {
     pending.set(req.owner, {
       state,
       account: current?.id,
+      models: req.query.models !== '0',
       session: req.auth.digest,
       until: Date.now() + 600000,
     })
@@ -108,6 +109,7 @@ export function installRaindrop(app, s, jobs, env, request) {
       )
       s.source(req.owner, 'raindrop', {
         ...c,
+        models: entry.models,
         keepLocal: current?.keepLocal !== false,
         id: user._id,
         account: text(user.fullName) || String(user._id),

@@ -56,6 +56,8 @@ async function fixture(t, mode = 'collection', options = {}, deps) {
 }
 test('owner isolation, read scopes, atomic bulk edits, stable pagination and search', async (t) => {
   const { s, api } = await fixture(t)
+  s.source(1, 'linkding', {})
+  s.source(1, 'x', { models: false })
   s.put(1, 'linkding', 1, item)
   s.put(2, 'linkding', 1, { ...item, title: 'Another owner' })
   s.put(1, 'x', '987654321987654321', { ...item, title: 'X entry' })
@@ -101,6 +103,7 @@ test('partial Linkding refresh leaves complete data and annotations in place', a
 })
 test('MCP lists and calls read-only tools', async (t) => {
   const { s, api } = await fixture(t)
+  s.source(1, 'linkding', {})
   s.put(1, 'linkding', 1, item)
   const key = s.issue(1, 'model')
   async function rpc(method, params = {}) {
@@ -116,6 +119,50 @@ test('MCP lists and calls read-only tools', async (t) => {
   const result = await rpc('tools/call', { name: 'search', arguments: { q: 'forms' } })
   assert.equal(JSON.parse(result.content[0].text).items[0].title, item.title)
 })
+test('source switches apply to existing agents, survive sync and never change personal search', async (t) => {
+  const { s, api, env } = await fixture(t, 'collection', { ALLOW_X_MODELS: 'false' })
+  const key = s.issue(1, 'model')
+  const call = async (name, args) => {
+    const r = await api('/mcp', {
+      jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args },
+    }, key)
+    return (await r.json()).result
+  }
+  const sources = ['linkding', 'x', 'pinterest', 'cosmos', 'raindrop', 'github']
+  const ids = new Map()
+  for (const source of sources) {
+    s.source(1, source, {})
+    const id = s.put(1, source, 1, {
+      ...item, ...(source === 'github' ? { githubId: '1', unavailable: false } : {}),
+    })
+    s.edit(1, [id], { note: 'private' })
+    ids.set(source, id)
+  }
+  const list = async () => JSON.parse((await call('search', { q: 'forms' })).content[0].text)
+  assert.equal((await list()).total, 6)
+  assert.equal((await api('/source', { source: 'x', models: false }, key)).status, 403)
+  assert.equal((await api('/source', { source: 'x', models: 'false' })).status, 400)
+  for (const [source, id] of ids) {
+    const config = s.source(1, source)
+    const detail = JSON.parse((await call('fetch', { id })).content[0].text)
+    assert.equal(detail.url, item.url)
+    assert.equal(detail.note, undefined)
+    assert.equal((await api('/source', { source, models: false })).status, 200)
+    s.source(1, source, { ...config, cursor: 5 }) // stale snapshot from an in-flight sync
+    assert.equal((await call('fetch', { id })).isError, true)
+    assert.equal((await api('/api/items/' + id, null, key)).status, 404)
+    assert.equal((await (await api('/api/items?source=' + source, null, key)).json()).total, 0)
+    assert.equal((await list()).items.some((row) => row.source === source), false)
+  }
+  assert.equal((await list()).total, 0)
+  assert.equal((await (await api('/api/items')).json()).total, 6)
+  await api('/source', { source: 'x', models: true })
+  assert.deepEqual((await list()).items.map((row) => row.source), ['x'])
+  const reopened = create(env)
+  assert.deepEqual(reopened.s.sharedSources(1), ['x'])
+  reopened.s.db.close()
+})
+
 test('restart preserves local edits and encrypted connection state', async (t) => {
   const { s, env } = await fixture(t)
   s.put(1, 'linkding', 1, item)
@@ -152,7 +199,7 @@ test('X Archive connection handles a removal on the next page', async (t) => {
   assert.throws(() => s.deleteBin(2, [1]))
 })
 
-test('Pinterest boards and search stay private across sync and disconnect', async t => {
+test('Pinterest boards and search respect the connection switch across sync and disconnect', async t => {
   const archive = express()
   const board = { name: 'Posters', id: '9123456789012345678' }
   const pin = { ...item, boardName: board.name, boardId: board.id, kinds: ['pin'] }
@@ -165,7 +212,7 @@ test('Pinterest boards and search stay private across sync and disconnect', asyn
     PINTEREST_ARCHIVE_URL: await listen(t, archive), ALLOW_X_MODELS: 'true',
   })
   const source = 'pinterest'
-  assert.equal((await api('/connect', { source, token: 'private' })).status, 200)
+  assert.equal((await api('/connect', { source, token: 'private', models: false })).status, 200)
   for (let i = 0; i < 100 && jobs.running(1, source); i++) await new Promise(r => setTimeout(r, 10))
   assert.deepEqual((await (await api('/me')).json()).boards, [board])
   const result = await (await api('/api/items?q=posters&board=' + board.id)).json()
@@ -174,6 +221,9 @@ test('Pinterest boards and search stay private across sync and disconnect', asyn
   const token = s.issue(1, 'model')
   assert.equal((await (await api('/api/items', null, token)).json()).total, 0)
   assert.equal((await api('/api/items/' + result.items[0].id, null, token)).status, 404)
+  await api('/source', { source, models: true })
+  await jobs.sync(1, source)
+  assert.equal((await (await api('/api/items?q=posters', null, token)).json()).items[0].boardName, board.name)
   assert.equal((await api('/source', { source, disconnect: true })).status, 200)
   assert.deepEqual((await (await api('/me')).json()).boards, [])
   assert.equal((await (await api('/api/items')).json()).total, 0)

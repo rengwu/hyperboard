@@ -1,5 +1,5 @@
 import sharp from 'sharp'
-import { check } from './store.js'
+import { check, githubItemSql } from './store.js'
 
 const api = 'https://api.github.com'
 const first = api + '/user/starred?sort=created&direction=desc&per_page=100'
@@ -20,7 +20,7 @@ async function bytes(response, limit) {
   const chunks = []
   for await (const chunk of response.body) {
     limit -= chunk.length
-    check(limit >= 0, 'GitHub response too large')
+    check(limit >= 0, 'GitHub response too large', 413)
     chunks.push(chunk)
   }
   return Buffer.concat(chunks)
@@ -312,9 +312,21 @@ async function readme(get, p, row) {
     await res.body?.cancel()
     return { text: '', etag: null }
   }
+  const data = await optionalBytes(res, 1024 ** 2)
   return {
-    text: (await bytes(res, 1024 ** 2)).toString('utf8').replaceAll('\0', ''),
+    text: data ? data.toString('utf8').replaceAll('\0', '') : '',
     etag: res.headers.get('etag'),
+  }
+}
+
+// A size limit is a permanent skip for this version, not a network failure.
+// Leave the limit on API responses strict so a partial star list never commits.
+async function optionalBytes(res, limit) {
+  try {
+    return await bytes(res, limit)
+  } catch (error) {
+    if (error.status !== 413) throw error
+    return null
   }
 }
 
@@ -334,12 +346,21 @@ async function artwork(get, p, row, node) {
     await res.body?.cancel()
     check(false, 'Invalid GitHub preview')
   }
-  const image = await sharp(await bytes(res, 12 * 1024 ** 2), { limitInputPixels: 25000000 })
-    .rotate()
-    .resize(960, 960, { fit: 'inside', withoutEnlargement: true })
-    .jpeg({ quality: 82 })
-    .toBuffer()
-  return { url, image }
+  const data = await optionalBytes(res, 12 * 1024 ** 2)
+  // Cache the checked URL even when there's no usable preview. A new custom
+  // image has a different URL and will be fetched on the next check.
+  if (!data) return { url, image: null }
+  try {
+    const image = await sharp(data, { limitInputPixels: 25000000 })
+      .rotate()
+      .resize(960, 960, { fit: 'inside', withoutEnlargement: true })
+      .jpeg({ quality: 82 })
+      .toBuffer()
+    return { url, image }
+  } catch (error) {
+    if (error.message !== 'Input image exceeds pixel limit') throw error
+    return { url, image: null }
+  }
 }
 
 function retry(s, id, failures) {
@@ -482,26 +503,25 @@ export function githubWorker(s, request) {
 export function githubInfo(s, owner) {
   const languages = s.all(
     `SELECT DISTINCT json_extract(payload,'$.language') AS language FROM items
-    WHERE owner=? AND (source='github' OR (source='local' AND remote LIKE 'github:%')) AND removed=0 AND language!='' ORDER BY language COLLATE NOCASE`,
+    WHERE owner=? AND ${githubItemSql} AND removed=0 AND language!='' ORDER BY language COLLATE NOCASE`,
     owner,
   )
   const topics = s.all(
     `SELECT DISTINCT j.value FROM items i,json_each(i.payload,'$.tags') j
-    WHERE i.owner=? AND (i.source='github' OR (i.source='local' AND i.remote LIKE 'github:%')) AND i.removed=0 ORDER BY j.value`,
+    WHERE i.owner=? AND ${githubItemSql} AND i.removed=0 ORDER BY j.value`,
     owner,
   )
   return { languages: languages.map((r) => r.language), topics: topics.map((r) => r.value) }
 }
 
 export function githubStatus(s, owner) {
-  const { login, models } = s.source(owner, 'github')
+  const { login } = s.source(owner, 'github')
   return {
     login,
-    models,
     ...s.get(
       `SELECT count(*) AS imported,
-    count(*) FILTER (WHERE missing=0 AND (due=0 OR failures>0)) AS pending,
-    count(*) FILTER (WHERE missing=0 AND failures>0) AS issues,
+    count(*) FILTER (WHERE missing=0 AND due=0) AS pending,
+    count(*) FILTER (WHERE missing=0 AND due>0 AND failures>0) AS issues,
     count(*) FILTER (WHERE json_extract(payload,'$.unavailable')) AS unavailable
     FROM items JOIN github_cache ON item=id WHERE owner=? AND source='github' AND removed=0`,
       owner,

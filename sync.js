@@ -3,6 +3,7 @@ import { pipeline } from 'node:stream/promises'
 import { importCosmos, pruneCopies } from './cosmos.js'
 import { syncRaindrop } from './raindrop.js'
 import { githubWorker, pauseGithub, syncGithub } from './github.js'
+import { syncYoutube } from './youtube.js'
 import sharp from 'sharp'
 import { hash, check } from './store.js'
 
@@ -68,7 +69,7 @@ function prunePreviews(s, owner, source) {
     if (/^[a-f0-9]{64}$/.test(key) && !keep.has(key)) rmSync(dir + key, { force: true })
   }
 }
-export function scheduler(s, env, requestGithub = fetch, requestRaindrop = fetch) {
+export function scheduler(s, env, requestGithub = fetch, requestRaindrop = fetch, requestYoutube = fetch) {
   const github = githubWorker(s, requestGithub)
   const active = new Set()
   const running = (owner, name) => active.has(owner + ':' + name)
@@ -125,6 +126,11 @@ export function scheduler(s, env, requestGithub = fetch, requestRaindrop = fetch
           return mark('GitHub token expired or invalid · Replace token', Date.now() + 86400000)
         await syncGithub(s, owner, c, requestGithub, manual)
         mark('Up to date', Date.now() + Math.max(60, Number(env.SYNC_SECONDS) || 900) * 1000, true)
+        return
+      }
+      if (name === 'youtube') {
+        await syncYoutube(s, owner, c, env, requestYoutube)
+        mark('Up to date', Date.now() + Math.max(900, Number(env.YOUTUBE_SYNC_SECONDS) || 3600) * 1000, true)
         return
       }
       const save = () => s.source(owner, name, c)

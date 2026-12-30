@@ -3167,7 +3167,7 @@ button.crumb:hover {
 #toggleFolders svg {
   width: 13px;
   height: 13px;
-  transition: transform 120ms var(--ease-out);
+  transition: transform 220ms var(--ease-out);
 }
 #toggleFolders[aria-expanded='true'] svg {
   transform: rotate(90deg);

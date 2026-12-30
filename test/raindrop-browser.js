@@ -31,8 +31,46 @@ test('Raindrop browsing, duplicate details, retention and Bin on desktop and mob
   await cards.first().waitFor({ state: 'hidden' })
   await p.fill('#search', '')
   await cards.first().waitFor()
+  // The bookmarks end exactly where the motion leaves them, and the sidebar takes no part.
+  const place = () => p.evaluate(() => ['#rail', '#panel', '#feed'].map((q) => {
+    const r = document.querySelector(q).getBoundingClientRect()
+    return [r.left, r.top]
+  }))
+  const opened = await place()
+  await p.evaluate(() => {
+    window.path = []
+    const watch = () => {
+      path.push([document.querySelector('#feed').getBoundingClientRect().top, document.querySelector('#rail').getBoundingClientRect().left, document.querySelector('#panel').getBoundingClientRect().left])
+      if (path.length < 40) requestAnimationFrame(watch)
+    }
+    document.querySelector('#toggleFolders').click()
+    watch()
+  })
+  await cards.first().waitFor({ state: 'hidden' })
+  await p.waitForFunction(() => path.length === 40)
+  const path = await p.evaluate(() => path)
+  const closed = await place()
+  assert.ok(Math.abs(path[0][0] - opened[2][1]) < 1, 'starts where it was')
+  assert.ok(path.some(([y]) => y < opened[2][1] - 2 && y > closed[2][1] + 2), 'moves in between')
+  assert.ok(path.every(([y], i) => !i || y <= path[i - 1][0] + 0.5), 'never bounces back')
+  assert.deepEqual(new Set(path.map(([, rail, panel]) => rail + ' ' + panel)).size, 1)
+  assert.deepEqual(closed.slice(0, 2), opened.slice(0, 2))
+  // A second click partway returns to the open layout.
   await p.click('#toggleFolders')
-  assert.equal(await cards.count(), 0)
+  await cards.first().waitFor()
+  await p.waitForTimeout(500)
+  assert.deepEqual(await place(), opened)
+  await p.evaluate(() => {
+    document.querySelector('#toggleFolders').click()
+    setTimeout(() => document.querySelector('#toggleFolders').click(), 80)
+  })
+  await p.waitForTimeout(700)
+  assert.deepEqual(await place(), opened)
+  assert.equal(await p.evaluate(() => document.querySelector('#folderBox').inert), false)
+  await p.emulateMedia({ reducedMotion: 'reduce' })
+  await p.click('#toggleFolders')
+  assert.equal(await p.locator('.folder-card:visible').count(), 0)
+  await p.emulateMedia({ reducedMotion: null })
   await p.reload()
   await p.waitForSelector('#toggleFolders[aria-expanded="false"]')
   await p.click('#toggleFolders')

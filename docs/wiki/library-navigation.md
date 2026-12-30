@@ -49,6 +49,8 @@ Raindrop folders appear as cards above the bookmarks. Each card shows its subfol
 
 Cards were chosen over a chip row, path menus and columns in a prototype review on December 30, 2026. Previous and next folder buttons were left out as unnecessary.
 
+Opening and closing **Folders** moves the cards row by row while the bookmarks slide with them. Closing is quicker than opening, a second click turns back partway, and reduced motion makes it instant. This was chosen on December 30, 2026 over a roll-up, gathering into the button and shrinking to a line of names. It is separate from the sidebar's animation.
+
 Use **Find folder** to search the Raindrop folder tree by name or path. Matching paths distinguish folders with the same name. **Include subfolders** is the initial setting. Hyperboard remembers the last choice for that user on the device. **This folder only** shows direct saves.
 
 ## Top row

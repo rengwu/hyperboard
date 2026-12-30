@@ -1383,7 +1383,76 @@ function showEmpty() {
 }
 // Raindrop folders sit above the bookmarks as cards. Searching or filtering shows only results.
 const foldersClosed = () => 'hbFoldersClosed.' + me.name
+// Opens or closes the folder cards row by row while the bookmarks slide with them.
+// The open layout stays in place throughout; one eased value scrubs every part, so a second click turns back smoothly.
+let fold = null
+function moveFolders(open) {
+  const box = $('folderBox')
+  $('toggleFolders').setAttribute('aria-expanded', open)
+  box.inert = !open
+  const settle = () => {
+    fold?.stop()
+    box.hidden = !open
+    checkForMore()
+  }
+  if (reducedMotion.matches) return settle()
+  slide?.stop()
+  if (!fold) {
+    const scroller = mobile.matches ? document.scrollingElement : panel
+    const at = scroller.scrollTop
+    box.hidden = true
+    const shut = $('feed').offsetTop
+    box.hidden = false
+    const travel = $('feed').offsetTop - shut
+    scroller.scrollTop = at
+    const height = box.offsetHeight
+    const parts = []
+    const add = (el, frames, start = 0, end = 1) => {
+      const a = el.animate(frames, { duration: 1000 * (end - start), delay: 1000 * start, endDelay: 1000 * (1 - end), fill: 'both' })
+      a.pause()
+      parts.push(a)
+    }
+    add($('feed'), [{ transform: `translateY(${-travel}px)` }, { transform: 'none' }])
+    add(box, [{ clipPath: `inset(-8px -24px ${height}px)` }, { clipPath: 'inset(-8px -24px -8px)' }])
+    const cards = [...box.querySelectorAll('h3, .folder-card')]
+    const tops = cards.map((c) => c.getBoundingClientRect().top)
+    const rows = [...new Set(tops)]
+    const order = cards.map((c, i) => rows.indexOf(tops[i]) * 2 + i - tops.indexOf(tops[i]))
+    const last = Math.max(...order) || 1
+    cards.forEach((c, i) => {
+      const start = 0.5 * (order[i] / last)
+      add(c, [{ opacity: 0, transform: 'translateY(-14px) scale(0.97)' }, { opacity: 1, transform: 'none' }], start, start + 0.5)
+    })
+    fold = {
+      at: open ? 0 : 1,
+      seek(p) {
+        fold.at = p
+        parts.forEach((a) => (a.currentTime = p * 1000))
+      },
+      stop() {
+        cancelAnimationFrame(fold.frame)
+        parts.forEach((a) => a.cancel())
+        fold = null
+      },
+    }
+  }
+  cancelAnimationFrame(fold.frame)
+  const from = fold.at
+  const to = open ? 1 : 0
+  const time = (open ? 380 : 240) * Math.sqrt(Math.abs(to - from)) || 1
+  let began
+  const step = (now) => {
+    began ??= now
+    const t = Math.min(1, (now - began) / time)
+    if (t === 1) return settle()
+    fold.seek(from + (to - from) * (1 - (1 - t) ** 3.2))
+    fold.frame = requestAnimationFrame(step)
+  }
+  fold.seek(from)
+  fold.frame = requestAnimationFrame(step)
+}
 function folderCards() {
+  fold?.stop()
   const el = $('folders')
   const browsing = !inSettings() && !inBin() && filters.source === 'raindrop' && !activeView?.rules.q &&
     Object.keys(filters).every(k => ['source', 'folder', 'direct'].includes(k))
@@ -1402,14 +1471,14 @@ function folderCards() {
   // One heading, usually Raindrop's default "Collections", tells you nothing.
   const headings = new Set(cards.map(f => f.group).filter(Boolean)).size > 1
   const groups = Map.groupBy(cards, f => headings ? String(f.group || '') : '')
-  el.innerHTML = `<h2><button id="toggleFolders" aria-expanded="${!closed}">${icon('chevron-right')}Folders <small>${cards.length}</small></button></h2>
-    ${closed ? '' : [...groups].map(([name, list]) => (name ? `<h3>${esc(name)}</h3>` : '') +
-      `<div class="folder-grid">${list.map(card).join('')}</div>`).join('')}`
+  el.innerHTML = `<h2><button id="toggleFolders" aria-expanded="${!closed}" aria-controls="folderBox">${icon('chevron-right')}Folders <small>${cards.length}</small></button></h2>
+    <div id="folderBox"${closed ? ' hidden' : ''}>${[...groups].map(([name, list]) => (name ? `<h3>${esc(name)}</h3>` : '') +
+      `<div class="folder-grid">${list.map(card).join('')}</div>`).join('')}</div>`
   el.querySelectorAll('[data-open]').forEach(b => (b.onclick = () => openFolder(b.dataset.open)))
   $('toggleFolders').onclick = () => {
-    localStorage[foldersClosed()] = closed ? '' : '1'
-    folderCards()
-    $('toggleFolders').focus()
+    const open = $('toggleFolders').getAttribute('aria-expanded') !== 'true'
+    localStorage[foldersClosed()] = open ? '' : '1'
+    moveFolders(open)
   }
   icons()
 }
@@ -2996,6 +3065,8 @@ function setCombining(enabled) {
 // Only transforms and a clip animate, so the board is laid out once however long the motion takes.
 let slide = null
 function slideRail() {
+  fold?.stop()
+  if ($('folderBox')?.inert) $('folderBox').hidden = true
   const body = document.body
   const flip = () => {
     localStorage.cpCollapsed = body.classList.toggle('collapsed') ? '1' : '0'

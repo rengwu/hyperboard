@@ -2,11 +2,15 @@
 
 A self-hosted reference library for Raindrop.io and Linkding bookmarks, YouTube liked videos and playlists, GitHub Stars, X Archive posts, Cosmos saves and Pinterest Archive Pins. Search, save views, add private notes and tags, and optionally give model clients read-only access.
 
+Raindrop, YouTube and GitHub Stars connect directly, and Linkding connects to your own server. X and Cosmos each need a companion service, [X Archive](https://github.com/rengwu/x-archive) and [Cosmos Archive](https://github.com/rengwu/cosmos-archive), that you run alongside Hyperboard. Every source is optional.
+
 ## Try the demo
 
-Use Node 24 with SQLite FTS5. Run these commands from the repository root.
+Use Node 24 with SQLite FTS5.
 
 ```sh
+git clone https://github.com/rengwu/hyperboard.git
+cd hyperboard
 npm ci
 npm run demo
 ```
@@ -23,7 +27,7 @@ cp -n .env.example .env
 openssl rand -hex 32
 ```
 
-Set `APP_KEY` in `.env` to that key and keep it with your backups. Use the exact browser origin for `PUBLIC_URL`. The default is [http://127.0.0.1:4310](http://127.0.0.1:4310). Set `PORT` as well if you change the port.
+Set `APP_KEY` in `.env` to that key and keep it with your backups. Use the exact browser origin for `PUBLIC_URL`. The default is [http://127.0.0.1:4310](http://127.0.0.1:4310). Set `PORT` as well if you change the port. Data is stored in `./data` unless you set `DATA_DIR`.
 
 After installing dependencies, create a user once. In Bash, run the following and enter a password of 12–512 characters.
 
@@ -57,6 +61,16 @@ Choose a source in the sidebar. Use ⌘-click or Ctrl-click to combine sources, 
 
 Press **⌘K** or **Ctrl K** to search the current view. **My tags** filters all selected sources by a tag you added in Hyperboard. Source tags, boards, collections and folders stay with their own source. For example, select a Raindrop folder and add Pinterest to browse that folder alongside all Pins.
 
+The row of types, folder and tag pickers and active filters hides as you scroll down and returns when you scroll up a little. The button at the top of the sidebar closes and opens it.
+
+Three buttons beside **Filters** change how cards look on the current page.
+
+- **Image only** shows the picture. Hover for details.
+- **Labels** adds a short label to each picture.
+- **Details** puts the title and other details below the picture, adapted to each source.
+
+GitHub Stars and YouTube always show details. Set a default and per-source exceptions under **Settings → Card style**. The choice is saved in your browser.
+
 Use **Filters → Save view** to reopen a combination later. Each saved view has its own URL. Search within it or select a type to narrow the results temporarily. Click the view again in the sidebar to reset it. See [Library navigation](docs/wiki/library-navigation.md) for examples.
 
 ## Settings
@@ -65,6 +79,7 @@ Open Settings from your account at the bottom of the sidebar.
 
 - **Connections** shows sync status for connected sources. Select one to sync, manage retention, renew a GitHub token or disconnect. The details panel opens from the right and fills the screen on phones. Choose **Add connection** to see other sources and their setup requirements.
 - **Model access** lets you choose which connected sources agents can read. Use the switch beside each source. Select **MCP token** to create, replace or revoke a token.
+- **Card style** sets the default look of cards and exceptions for individual sources on this device.
 - **General** contains the theme for this device, saved views and sign out. Removing a saved view leaves the references in your library.
 
 ## Sources
@@ -72,9 +87,9 @@ Open Settings from your account at the bottom of the sidebar.
 Each connector is optional. GitHub, Raindrop and YouTube support direct connections. Direct Pinterest sign-in is off by default. For other sources, set the server origins in `.env` without trailing slashes and restart. The URLs must be reachable from the Hyperboard process. In separate Docker Compose projects, use a reachable private origin or connect both services to a shared network.
 
 - **Linkding** uses `LINKDING_URL` and a Linkding API token. Enter the token under Settings → Add connection → Linkding. Hyperboard imports active and archived bookmarks and same-origin previews.
-- **X Archive** uses `ARCHIVE_URL` (for example `http://127.0.0.1:4311` for two local Node processes). Create a dashboard token in X Archive and paste it under Settings → Add connection → X Archive. Hyperboard mirrors posts and still previews. Silent video previews stream on demand. Original files and archive notes stay in X Archive.
-- **Cosmos Archive** uses `COSMOS_ARCHIVE_URL` (such as `http://127.0.0.1:4326` or `http://cosmos-archive:3000` on a shared Docker network). Create a read token in Cosmos Archive, then connect from Hyperboard Settings. The library imports metadata for unified search. Media streams through Hyperboard from the archive. With Local retention enabled, adding a personal tag or note stores a private copy of the media first. If the save later disappears, that annotated reference moves to Local. Removing the last annotation while still connected releases its copy. Sync status includes an expired-session warning. Run `npm run test:cosmos` with a sibling cosmos-archive checkout or set `COSMOS_ARCHIVE_DIR`.
-- **Pinterest Archive** appears in Settings only when `PINTEREST_ARCHIVE_URL` is set (for example `http://127.0.0.1:4312`). It is likely affected by the [personal account restriction](docs/wiki/pinterest.md). Create a read-only token in Pinterest Archive and paste it under Settings → Add connection → Pinterest Archive. OAuth credentials stay in the archive. Hyperboard pulls Pins, board names and still previews. Choose **Pinterest → All boards** to find a board. Review [Pinterest's API terms](https://developers.pinterest.com/terms/) before using live data. Local storage requires Pinterest's express prior written consent.
+- **[X Archive](https://github.com/rengwu/x-archive)** uses `ARCHIVE_URL` (for example `http://127.0.0.1:4311` for two local Node processes). Create a dashboard token in X Archive and paste it under Settings → Add connection → X Archive. Hyperboard mirrors posts and still previews. Silent video previews stream on demand. Original files and archive notes stay in X Archive.
+- **[Cosmos Archive](https://github.com/rengwu/cosmos-archive)** uses `COSMOS_ARCHIVE_URL` (such as `http://127.0.0.1:4326` or `http://cosmos-archive:3000` on a shared Docker network). Create a read token in Cosmos Archive, then connect from Hyperboard Settings. The library imports metadata for unified search. Media streams through Hyperboard from the archive. With Local retention enabled, adding a personal tag or note stores a private copy of the media first. If the save later disappears, that annotated reference moves to Local. Removing the last annotation while still connected releases its copy. Sync status includes an expired-session warning. Run `npm run test:cosmos` with a sibling cosmos-archive checkout or set `COSMOS_ARCHIVE_DIR`.
+- **Pinterest Archive** is a separate service that has not been published. It appears in Settings only when `PINTEREST_ARCHIVE_URL` is set (for example `http://127.0.0.1:4312`). It is likely affected by the [personal account restriction](docs/wiki/pinterest.md). Create a read-only token in Pinterest Archive and paste it under Settings → Add connection → Pinterest Archive. OAuth credentials stay in the archive. Hyperboard pulls Pins, board names and still previews. Choose **Pinterest → All boards** to find a board. Review [Pinterest's API terms](https://developers.pinterest.com/terms/) before using live data. Local storage requires Pinterest's express prior written consent.
 
 Sync runs every 900 seconds by default. Set `SYNC_SECONDS` to change it. Use Sync now in Settings for an immediate refresh. An incomplete Raindrop sync keeps the previous library intact.
 
@@ -95,13 +110,13 @@ See the [project wiki](docs/wiki/index.md) for the [Trial access checks](docs/wi
 
 1. Register a Raindrop application under [Integrations](https://app.raindrop.io/settings/integrations). Set its redirect URI to your exact `PUBLIC_URL` followed by `/raindrop/callback`, for example `http://127.0.0.1:4310/raindrop/callback`.
 2. Set `RAINDROP_CLIENT_ID` and `RAINDROP_CLIENT_SECRET` in the server environment and restart Hyperboard. Use **Settings → Add connection → Raindrop → Connect Raindrop** to authorize your own account. Keep the client secret on the server. The connector uses [OAuth](https://developer.raindrop.io/v1/authentication/token) and makes only GET requests to the library API. That describes Hyperboard’s behavior. A token may grant broader permissions.
-3. Choose **Raindrop** and open a folder card to browse owned collections and Unsorted, or use **Find folder** to jump to one. **Include subfolders** shows the entire branch. **This folder only** shows direct bookmarks. Folder names stay separate from tags. Save a folder and its filters as a view. Open a grouped result to inspect individual saves of the same URL.
+3. Choose **Raindrop** and open a folder card to browse owned collections and Unsorted, or use **Find folder** to jump to one. Inside a folder, the first card goes up one level and the path jumps to any level above. Select **Folders** to collapse the cards. **Include subfolders** shows the entire branch. **This folder only** shows direct bookmarks. Folder names stay separate from tags. Save a folder and its filters as a view. Open a grouped result to inspect individual saves of the same URL.
 
 Search includes Raindrop notes and highlights. Their text stays separate from personal Hyperboard notes. Files and permanent copies open in Raindrop. The connector excludes other users’ collections and downloads no file bodies.
 
 Bookmark cards show Raindrop’s cover image. When a cover is missing or no longer loads, Hyperboard reads the bookmarked page once for its own preview image. Downloads run in the background after a sync and are resized and stored locally. These requests go from your server directly to the image hosts and bookmarked sites, and never to private network addresses. Failed links are retried after a day, a week and a month.
 
- Review [Raindrop’s API terms](https://developer.raindrop.io/terms) and confirm the intended use with Raindrop before distribution.
+Review [Raindrop’s API terms](https://developer.raindrop.io/terms) and confirm the intended use with Raindrop before distribution.
 
 ### YouTube
 
@@ -153,9 +168,9 @@ Upgrading preserves existing access. Linkding stays on, GitHub Stars keeps its p
 
 ## Tests
 
-Run `npm test` for isolated service tests. Run `npm run test:youtube` for the Google sign-in and YouTube browsing flow with simulated accounts. Run `npm run test:raindrop` for the Chromium folder and Bin flow with simulated Raindrop responses. Install Chromium with `npx playwright install chromium` for `npm run test:browser`. Run `npm run test:playback` with Chromium, FFmpeg and ffprobe for generated video tests.
+Run `npm test` for isolated service tests. The browser tests below need Chromium, installed once with `npx playwright install chromium`. Run `npm run test:browser` for navigation, card styles and layout. Run `npm run test:youtube` for the Google sign-in and YouTube browsing flow with simulated accounts. Run `npm run test:raindrop` for the Chromium folder and Bin flow with simulated Raindrop responses. Run `npm run test:playback` with Chromium, FFmpeg and ffprobe for generated video tests.
 
-For an optional interoperability check against an installed X Archive checkout, run `X_ARCHIVE_DIR=/path/to/x-archive npm run test:integration`. It uses temporary databases and local servers. Normal operation and the standalone tests do not require the other repository.
+For an optional interoperability check against an installed X Archive checkout, run `X_ARCHIVE_DIR=/path/to/x-archive npm run test:integration`. For Cosmos Archive, run `npm run test:cosmos` with its checkout beside this one or set `COSMOS_ARCHIVE_DIR`. Install that checkout’s dependencies first. The X Archive check uses temporary databases and local servers. Normal operation and the standalone tests do not require the other repositories.
 
 Run `npm run test:pinterest-direct` for the direct sign-in flow with simulated accounts. To test the Pinterest Archive connector against a local Pinterest Archive checkout, run `PINTEREST_ARCHIVE_DIR=../pinterest-archive npm run test:pinterest`. This uses two temporary services, synthetic records and Chromium.
 

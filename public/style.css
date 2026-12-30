@@ -834,9 +834,7 @@ article:is(:hover, :focus-visible) .tile-label div {
 #cardStyle button {
   display: grid;
   place-items: center;
-  padding: 0 10px;
-  font-size: 12.5px;
-  white-space: nowrap;
+  width: 28px;
   border-radius: 5px;
   color: var(--sub);
 }
@@ -851,21 +849,8 @@ article:is(:hover, :focus-visible) .tile-label div {
   color: var(--ink);
 }
 #cardStyle svg {
-  display: none;
   width: 14px;
   height: 14px;
-}
-@media (max-width: 1180px) {
-  #cardStyle button {
-    width: 28px;
-    padding: 0;
-  }
-  #cardStyle span {
-    display: none;
-  }
-  #cardStyle svg {
-    display: block;
-  }
 }
 @media (max-width: 585px) {
   #cardStyle {

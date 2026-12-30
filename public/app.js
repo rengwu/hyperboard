@@ -1247,7 +1247,7 @@ function switchCards(style) {
   checkForMore()
 }
 $('cardStyle').innerHTML = cardStyles.map(([key, label, symbol]) =>
-  `<button type="button" data-style="${key}" aria-label="${label}" title="${label}">${icon(symbol)}<span>${label}</span></button>`).join('')
+  `<button type="button" data-style="${key}" aria-label="${label}" title="${label}">${icon(symbol)}</button>`).join('')
 $('cardStyle').onclick = (e) => {
   const b = e.target.closest('button')
   if (b) switchCards(b.dataset.style)

@@ -51,6 +51,12 @@ Cards were chosen over a chip row, path menus and columns in a prototype review 
 
 Use **Find folder** to search the Raindrop folder tree by name or path. Matching paths distinguish folders with the same name. **Include subfolders** is the initial setting. Hyperboard remembers the last choice for that user on the device. **This folder only** shows direct saves.
 
+## Top row
+
+The sidebar's top row and the page header share one center line, and the header is 48px tall on every page. Controls in the row use the `--control` height and new ones should too. Long titles shorten, then search narrows. The sidebar button keeps its size and height whether the sidebar is open or closed, so it can be animated later. On phones, search moves to a second line and controls are larger.
+
+This was chosen on December 30, 2026 over a 44px header, a bar across the whole window and a page that runs to the window edge.
+
 ## Card style
 
 Items with pictures have three styles: **Image only**, **Labels** (a short title on the picture) and **Details** (text below the picture, adapted to each source). Image only is the initial default.

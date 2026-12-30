@@ -398,3 +398,38 @@ test('card styles follow one default with exceptions per source', async t => {
   assert.equal(await p.locator('.media .tile-label p').innerText(), 'Specimen')
   assert.deepEqual(errors, [])
 })
+
+test('the sidebar and page share one top row', async t => {
+  const { base, cookie } = await library(t)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const p = await browser.newPage({ viewport: { width: 1200, height: 700 } })
+  p.setDefaultTimeout(4000)
+  await p.context().addCookies([{ name: 'cp_collection', url: base, value: cookie }])
+  // Center lines of everything visible in the row, plus the sidebar button's box.
+  const row = () => p.evaluate(() => {
+    const seen = [...document.querySelectorAll('header > :not(.spacer), .brand, .collapse')].filter(e => e.getClientRects().length)
+    const button = seen.find(e => e.matches('#menu, .collapse')).getBoundingClientRect()
+    return {
+      centers: [...new Set(seen.map(e => e.getBoundingClientRect()).map(r => Math.round(r.top + r.bottom)))],
+      bar: document.querySelector('header').offsetHeight,
+      button: [button.top, button.width, button.height],
+      left: button.left,
+    }
+  })
+  const closed = []
+  for (const path of ['/?source=linkding', '/?source=github&language=TypeScript', '/?source=linkding,raindrop', '/?page=settings']) {
+    await p.goto(base + path)
+    await p.waitForSelector('#heading:not(:empty)')
+    const open = await row()
+    await p.click('.collapse')
+    const shut = await row()
+    await p.click('#menu')
+    assert.equal(open.centers.length, 1, path)
+    assert.deepEqual(shut.centers, open.centers, path)
+    assert.deepEqual(shut.button, open.button, path)
+    assert.deepEqual([open.bar, shut.bar], [48, 48], path)
+    closed.push(shut.left)
+  }
+  assert.equal(new Set(closed).size, 1)
+})

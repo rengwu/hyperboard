@@ -44,6 +44,8 @@
   --tile-space: var(--space-4); /* masonry gutters */
   --page-space: var(--space-6); /* content inset inside the panel */
   --side: 200px;
+  --bar: 48px; /* the page's top row; the sidebar's top row shares its center line */
+  --control: 32px; /* every control in that row */
 
   --radius-tile: 4px;
   --radius-control: 8px;
@@ -261,7 +263,9 @@ aside {
   display: flex;
   align-items: center;
   gap: var(--related-space);
-  height: 52px;
+  /* Matches the panel's inset and its 1px borders. */
+  height: calc(var(--bar) - 1px);
+  margin-top: calc(var(--frame) + 1px);
   padding: 0 0 0 var(--space-2);
   flex: none;
   font-weight: 600;
@@ -276,13 +280,18 @@ aside {
   height: 16px;
   stroke-width: 2;
 }
-.collapse {
-  margin-left: auto;
+/* One button in two places: opening and closing must not change its size or height. */
+.collapse,
+#menu {
   width: 28px;
   height: 28px;
   color: var(--muted);
 }
-.collapse svg {
+.collapse {
+  margin-left: auto;
+}
+.collapse svg,
+#menu svg {
   width: 15px;
   height: 15px;
 }
@@ -421,7 +430,7 @@ header {
   display: flex;
   align-items: center;
   gap: var(--tight-space);
-  height: 62px;
+  height: var(--bar);
   padding-inline: var(--page-space);
   background: var(--panel);
   border-bottom: 1px solid transparent;
@@ -435,7 +444,7 @@ header.scrolled {
   margin-left: calc(var(--space-2) * -1);
 }
 #heading {
-  min-width: 0;
+  min-width: 60px;
   margin-right: var(--space-1);
   overflow: hidden;
   font-size: 16px;
@@ -449,8 +458,8 @@ header.scrolled {
   align-items: center;
   gap: var(--related-space);
   width: min(296px, 36%);
-  flex: none;
-  height: 34px;
+  min-width: 120px;
+  height: var(--control);
   padding: 0 var(--space-3);
   border-radius: var(--radius-control);
   background: var(--fill);
@@ -823,7 +832,7 @@ article:is(:hover, :focus-visible) .tile-label div {
   display: inline-flex;
   flex: none;
   gap: 2px;
-  height: 32px;
+  height: var(--control);
   padding: 2px;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-control);
@@ -1527,6 +1536,7 @@ dialog .row input {
 }
 .signin .brand {
   height: auto;
+  margin-top: 0;
   padding: 0 0 var(--space-2);
 }
 .signin label {
@@ -1553,7 +1563,6 @@ dialog .row input {
 }
 .preferences header {
   padding-inline: var(--settings-pad);
-  height: 64px;
 }
 .preferences #heading {
   font-size: 17px;
@@ -3408,12 +3417,26 @@ article.bin .desc {
   .collapsed #menu {
     display: grid;
   }
+  /* Settings centers its title, but the button stays at the panel's edge as on other pages. */
+  .preferences #menu {
+    position: absolute;
+    left: var(--page-space);
+  }
 }
 
 /* Tablet and phone: the panel becomes the page and the sidebar a drawer. */
 @media (max-width: 840px) {
   :root {
     background: var(--panel);
+  }
+  .brand {
+    height: calc(var(--bar) - 1px);
+    margin-top: 0;
+  }
+  .collapse,
+  #menu {
+    width: 32px;
+    height: 32px;
   }
   aside {
     width: 248px;
@@ -3470,6 +3493,9 @@ article.bin .desc {
     height: auto;
     padding: var(--space-2) var(--space-3) var(--space-3) var(--page-space);
     row-gap: var(--space-2);
+  }
+  .brand {
+    height: 52px;
   }
   #heading {
     flex: 1;

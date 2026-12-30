@@ -59,6 +59,12 @@ This was chosen on December 30, 2026 over a 44px header, a bar across the whole 
 
 Opening or closing the sidebar takes 280ms. The page takes its final layout at once and items in view move there, so the board is laid out only once. Cards that change column fade instead of crossing the board. Clicking again reverses from the current position. With reduced motion turned on, the change is instant.
 
+## Filter row
+
+Types, pickers, the folder path and active filters share one row below the header. It hides while scrolling down and returns after a short scroll up, when it receives keyboard focus or near the top. It stays while a picker is open. One line always closes the pinned area: under the row when it shows, or under the header when it doesn't. On phones the row is a single line that scrolls sideways. Raindrop folder cards and the Bin notice scroll away with the page.
+
+This was chosen on December 30, 2026 over an always pinned row, a button in the header and a floating bar.
+
 ## Card style
 
 Items with pictures have three styles: **Image only**, **Labels** (a short title on the picture) and **Details** (text below the picture, adapted to each source). Image only is the initial default.

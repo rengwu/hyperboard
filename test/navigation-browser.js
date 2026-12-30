@@ -495,3 +495,54 @@ test('the sidebar slides, reverses mid-motion and respects reduced motion', asyn
   assert.equal(await p.evaluate(() => document.body.className), 'collapsed')
   assert.deepEqual(errors, [])
 })
+
+test('the filter row leaves on the way down and returns on the way up', async t => {
+  const { base, cookie, s } = await library(t)
+  for (let i = 0; i < 60; i++)
+    s.put(1, 'x', 'long' + i, { title: 'Reader', text: 'Post ' + i + ' words'.repeat(30), url: 'https://example.org/' + i, tags: [], media: [], kinds: ['like'] })
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  for (const width of [1200, 390]) {
+    const p = await browser.newPage({ viewport: { width, height: 700 }, reducedMotion: 'reduce' })
+    p.setDefaultTimeout(4000)
+    const errors = []
+    p.on('pageerror', e => errors.push(e.message))
+    await p.context().addCookies([{ name: 'cp_collection', url: base, value: cookie }])
+    await p.goto(base + '/?source=x')
+    await p.waitForSelector('article')
+    await p.waitForTimeout(100)
+    const scroll = async by => {
+      await p.evaluate(by => (innerWidth > 840 ? document.querySelector('main') : document.scrollingElement).scrollBy(0, by), by)
+      await p.waitForTimeout(250)
+    }
+    const state = () => p.evaluate(() => {
+      const row = document.querySelector('#scope').getBoundingClientRect()
+      const header = document.querySelector('header')
+      return {
+        shown: Math.abs(row.top - header.getBoundingClientRect().bottom) < 5,
+        headerLine: !getComputedStyle(header).borderBottomColor.endsWith(', 0)'),
+      }
+    })
+    assert.deepEqual(await state(), { shown: true, headerLine: false })
+    await scroll(900)
+    // Exactly one line closes the pinned area, with or without the row.
+    assert.deepEqual(await state(), { shown: false, headerLine: true })
+    await scroll(-10)
+    assert.equal((await state()).shown, false)
+    await scroll(-60)
+    assert.deepEqual(await state(), { shown: true, headerLine: false })
+    // Keyboard focus brings the row back and keeps it.
+    await scroll(300)
+    assert.equal((await state()).shown, false)
+    await p.focus('#segments [data-kind=like]')
+    await p.keyboard.press('Shift+Tab')
+    await scroll(200)
+    assert.equal((await state()).shown, true)
+    await p.click('#segments [data-kind=like]')
+    await p.waitForSelector('#feed[data-total="61"]')
+    assert.equal(await p.evaluate(() => Math.max(document.querySelector('main').scrollTop, scrollY)), 0)
+    assert.equal(await p.evaluate(() => document.documentElement.scrollWidth - innerWidth), 0)
+    assert.deepEqual(errors, [])
+    await p.close()
+  }
+})

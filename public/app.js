@@ -1235,7 +1235,8 @@ function paintCards() {
 function relayout(change) {
   const scroller = mobile.matches ? document.scrollingElement : panel
   const tiles = [...$('feed').children].filter((t) => t.dataset.id)
-  const edge = document.querySelector('.search').getBoundingClientRect().bottom + 20
+  const pinned = panel.classList.contains('tucked') || !$('scope').offsetHeight ? document.querySelector('header') : $('scope')
+  const edge = pinned.getBoundingClientRect().bottom
   const held = scroller.scrollTop > 1 && tiles.find((t) => t.getBoundingClientRect().bottom > edge + 40)
   const before = held && held.getBoundingClientRect().top
   change()
@@ -1243,6 +1244,7 @@ function relayout(change) {
   const heights = tiles.map((t) => t.getBoundingClientRect().height)
   tiles.forEach((t, i) => t.style.setProperty('--rows', Math.ceil(heights[i] + gutter)))
   if (held) scroller.scrollTop += held.getBoundingClientRect().top - before
+  scrolled = { y: Math.max(panel.scrollTop, scrollY), travel: 0 }
   checkForMore()
 }
 const switchCards = (style) => relayout(() => {
@@ -3006,7 +3008,7 @@ function slideRail() {
   const box = (el) => el.getBoundingClientRect()
   const inView = (r) => r.width && r.bottom > -200 && r.top < innerHeight + 200
   const parts = () => [
-    ...document.querySelectorAll('header > :not(.spacer, #menu), #library > :not(#feed), #feed > *, #settingsPage > *'),
+    ...document.querySelectorAll('header > :not(.spacer, #menu), #scope > *, #library > :not(#feed, #scope), #feed > *, #settingsPage > *'),
   ].filter((el) => el.getClientRects().length)
   // Read positions before cancelling, so a second click turns back from mid-motion.
   const from = new Map(parts().map((el) => [el, box(el)]))
@@ -3103,7 +3105,23 @@ $('scrim').onclick = () => setCombining(false)
 panel.onclick = (e) => {
   if (!e.target.closest('#menu') && $('rail').classList.contains('open')) setCombining(false)
 }
+// The filter row steps aside while reading down and returns after a short scroll up.
+let scrolled = { y: 0, travel: 0 }
+function tuckScope() {
+  const y = Math.max(0, panel.scrollTop, scrollY)
+  const step = y - scrolled.y
+  const travel = Math.sign(step) === Math.sign(scrolled.travel) ? scrolled.travel + step : step
+  scrolled = { y, travel }
+  const row = $('scope')
+  if (y <= $('viewEditor').offsetHeight + row.offsetHeight || travel < -24) return panel.classList.remove('tucked')
+  const inUse = row.querySelector(':focus-visible') || $('picker').matches(':popover-open')
+  if (travel > 24 && !inUse) panel.classList.add('tucked')
+}
+$('scope').addEventListener('focusin', () => panel.classList.remove('tucked'))
+new ResizeObserver(([{ target }]) => panel.style.setProperty('--header', target.offsetHeight + 'px'))
+  .observe(document.querySelector('header'))
 const onScroll = () => {
+  tuckScope()
   checkForMore()
   schedulePreview()
   document.querySelector('header').classList.toggle('scrolled', Math.max(panel.scrollTop, scrollY) > 0)

@@ -2092,7 +2092,6 @@ progress:indeterminate::-moz-progress-bar {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
-  padding-bottom: var(--space-3);
 }
 .chip {
   display: inline-flex;
@@ -2861,9 +2860,7 @@ article.repo::after {
   overflow-x: auto;
   flex-wrap: wrap;
   gap: 4px;
-  margin: 0 calc(-1 * var(--page-space)) var(--space-3);
-  padding: 0 var(--page-space) var(--space-3);
-  border-bottom: 1px solid var(--line);
+  min-width: 0;
 }
 #segments button, .scope-picker, .filter-tool {
   display: inline-flex;
@@ -3069,7 +3066,10 @@ button.twist:hover {
   display: flex;
   flex-direction: column;
   gap: var(--space-3);
-  padding-bottom: var(--space-4);
+  min-width: 0;
+}
+.context:is(.bin, :has(.segments)) {
+  flex: 1 1 auto;
 }
 .context-head {
   display: flex;
@@ -3406,6 +3406,61 @@ article.bin .desc {
   color: var(--danger);
 }
 
+/* Types, pickers and active filters. The row leaves while scrolling down and returns on the way up. */
+#scope {
+  position: sticky;
+  top: var(--header, var(--bar));
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--space-2) var(--space-3);
+  margin: calc(-1 * var(--space-1)) calc(-1 * var(--page-space)) var(--space-3);
+  padding: var(--space-1) var(--page-space) var(--space-3);
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+  transition: transform 220ms var(--ease-drawer);
+}
+#scope:not(:has(> :not([hidden]))) {
+  display: none;
+}
+#scope:has(> .bin) {
+  position: static;
+  border: 0;
+}
+.tucked #scope {
+  transform: translateY(-110%);
+}
+/* One line always closes the pinned area: under the row, or under the header without it. */
+main:not(.tucked):has(#library:not([hidden]) #scope > :not([hidden], .bin)) header.scrolled {
+  border-bottom-color: transparent;
+}
+@media (prefers-reduced-motion: reduce) {
+  #scope {
+    transition: none;
+  }
+}
+@media (max-width: 585px) {
+  /* A single line that scrolls sideways, with room for focus rings. */
+  #scope {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  #scope > *,
+  #scope :is(.segment-group, .context-head, .crumbs) {
+    flex: none;
+    flex-wrap: nowrap;
+    overflow: visible;
+  }
+  #scope > .bin {
+    flex: 1;
+  }
+  #scope .context-head .segments {
+    width: auto;
+  }
+}
+
 /* Collapsed sidebar on desktop */
 @media (min-width: 841px) {
   .collapsed aside {
@@ -3429,7 +3484,7 @@ article.bin .desc {
   .sliding:not(.collapsed) main {
     padding-left: calc(var(--side) - var(--frame));
   }
-  .sliding header {
+  .sliding :is(header, #scope) {
     box-shadow: calc(var(--frame) - var(--side)) 0 0 var(--panel);
   }
   .sliding :is(#menu, .collapse) {

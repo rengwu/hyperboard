@@ -74,6 +74,8 @@ export function openStore(dir, key, mode, legacyXModels = false) {
     CREATE TABLE IF NOT EXISTS raindrop_folders(
       owner INTEGER, id TEXT, parent TEXT, title TEXT, heading TEXT, position INTEGER,
       PRIMARY KEY(owner,id));
+    CREATE TABLE IF NOT EXISTS covers(owner INTEGER,remote TEXT,source TEXT NOT NULL,preview TEXT,
+      tries INTEGER NOT NULL DEFAULT 0,due INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(owner,remote));
     CREATE INDEX IF NOT EXISTS children ON raindrop_folders(owner,parent);
     CREATE INDEX IF NOT EXISTS raindrop_home ON items(owner,json_extract(payload,'$.folder'))
       WHERE source='raindrop' AND removed=0;
@@ -225,7 +227,7 @@ export function openStore(dir, key, mode, legacyXModels = false) {
       p.playlists = []
       delete p.sharedAt
     }
-    if (source === 'linkding') p.media = []
+    if (source === 'linkding' || source === 'raindrop') p.media = []
     const saved = local
       ? p
       : {

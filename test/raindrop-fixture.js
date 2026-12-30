@@ -87,6 +87,14 @@ export async function raindropFixture(t) {
     assert.ok(result, pathname)
     return mock.intercept?.(pathname, page, result) || Response.json({ result: true, ...result })
   }
+  // Tests never reach the network. Add entries to mock.web to serve covers and pages.
+  mock.web = {}
+  mock.fetched = []
+  const requestCover = async (url) => {
+    mock.fetched.push(url)
+    if (!mock.web[url]) throw new Error('Not found')
+    return { url, body: Buffer.from(mock.web[url]) }
+  }
   const env = {
     PUBLIC_URL: 'http://127.0.0.1',
     DATA_DIR: mkdtempSync(tmpdir() + '/hb-rd-'),
@@ -94,7 +102,7 @@ export async function raindropFixture(t) {
     RAINDROP_CLIENT_ID: 'app',
     RAINDROP_CLIENT_SECRET: 'appsecret',
   }
-  const service = create(env, { requestRaindrop })
+  const service = create(env, { requestRaindrop, requestCover })
   const { s, jobs } = service
   const server = service.app.listen(0, '127.0.0.1')
   await once(server, 'listening')
@@ -120,7 +128,7 @@ export async function raindropFixture(t) {
     const callback = '/raindrop/callback?code=grant&state=' + location.searchParams.get('state')
     const response = await api(callback)
     assert.equal(response.headers.get('location'), '/?raindrop=connected')
-    while (jobs.running(1, 'raindrop')) await new Promise((r) => setTimeout(r, 5))
+    while (jobs.running(1, 'raindrop') || jobs.covers.running(1)) await new Promise((r) => setTimeout(r, 5))
     assert.equal(s.get("SELECT message FROM sources WHERE source='raindrop'").message, 'Up to date')
     return callback
   }
@@ -139,6 +147,9 @@ export async function raindropFixture(t) {
     model,
     connect,
     json: async (path) => (await api(path)).json(),
-    sync: () => jobs.sync(1, 'raindrop'),
+    sync: async () => {
+      await jobs.sync(1, 'raindrop')
+      while (jobs.covers.running(1)) await new Promise((r) => setTimeout(r, 5))
+    },
   }
 }

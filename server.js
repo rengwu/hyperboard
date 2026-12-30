@@ -53,7 +53,7 @@ function clean(p) {
   }))
   return p
 }
-export function create(env, { requestGithub = fetch, requestRaindrop = fetch, requestPinterest = fetch, requestYoutube = fetch } = {}) {
+export function create(env, { requestGithub = fetch, requestRaindrop = fetch, requestPinterest = fetch, requestYoutube = fetch, requestCover } = {}) {
   const mode = 'collection'
   check(!env.MODE || env.MODE === mode, 'Expected MODE=collection')
   check(
@@ -61,7 +61,7 @@ export function create(env, { requestGithub = fetch, requestRaindrop = fetch, re
     'PUBLIC_URL must be an HTTP(S) origin without a trailing slash',
   )
   const s = openStore(env.DATA_DIR || 'data', env.APP_KEY, mode, env.ALLOW_X_MODELS === 'true')
-  const jobs = scheduler(s, env, requestGithub, requestRaindrop, requestYoutube)
+  const jobs = scheduler(s, env, requestGithub, requestRaindrop, requestYoutube, requestCover)
   const raindrop = env.RAINDROP_CLIENT_ID && env.RAINDROP_CLIENT_SECRET
   const pinterest = pinterestOAuth(s, env, requestPinterest)
   const app = express(),
@@ -525,7 +525,10 @@ export function create(env, { requestGithub = fetch, requestRaindrop = fetch, re
         // Row numbers may be reused by a different archive on the next connection.
         s.run('DELETE FROM items WHERE owner=? AND source=? AND removed=1', owner, name)
         if (name === 'github') s.run('DELETE FROM github_seen WHERE owner=?', owner)
-        if (name === 'raindrop') s.run('DELETE FROM raindrop_folders WHERE owner=?', owner)
+        if (name === 'raindrop') {
+          s.run('DELETE FROM raindrop_folders WHERE owner=?', owner)
+          s.run('DELETE FROM covers WHERE owner=?', owner)
+        }
         s.run('DELETE FROM sources WHERE owner=? AND source=?', owner, name)
       })
       if (name === 'cosmos') pruneCopies(s, owner)

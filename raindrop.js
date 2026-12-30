@@ -1,5 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { check, secret } from './store.js'
+import { coverMedia } from './covers.js'
 
 const callback = (env) => env.PUBLIC_URL + '/raindrop/callback'
 const positive = (n) => Number.isSafeInteger(n) && n > 0
@@ -232,7 +233,8 @@ export async function syncRaindrop(s, owner, c, env, request) {
   const folders = hierarchy(user, roots.items, children.items)
   const entries = new Map(),
     seen = new Set(),
-    missing = new Map()
+    missing = new Map(),
+    covers = new Map()
   const count = await pages(get, '/raindrops/0', (b) => {
     const f = folders.get(String(b.collection?.$id ?? b.collectionId))
     check(f && positive(b._id) && !seen.has(b._id), invalid)
@@ -242,6 +244,7 @@ export async function syncRaindrop(s, owner, c, env, request) {
     const p = bookmark(b, f)
     if (!b.highlights) missing.set(b._id, p)
     entries.set(c.id + ':' + b._id, p)
+    covers.set(c.id + ':' + b._id, text(b.cover))
   })
   if (missing.size)
     await pages(get, '/highlights', (h) => {
@@ -269,7 +272,12 @@ export async function syncRaindrop(s, owner, c, env, request) {
           i++,
         )
     }
-    for (const [remote, p] of entries) s.put(owner, 'raindrop', remote, p, false, c)
+    for (const [remote, p] of entries) {
+      p.media = coverMedia(s, owner, remote, covers.get(remote), p.url)
+      s.put(owner, 'raindrop', remote, p, false, c)
+    }
+    for (const { remote } of s.all('SELECT remote FROM covers WHERE owner=?', owner))
+      if (!entries.has(remote)) s.run('DELETE FROM covers WHERE owner=? AND remote=?', owner, remote)
     for (const row of s.all(
       "SELECT * FROM items WHERE owner=? AND source='raindrop' AND removed=0",
       owner,

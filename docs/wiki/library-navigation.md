@@ -51,6 +51,12 @@ Cards were chosen over a chip row, path menus and columns in a prototype review 
 
 Use **Find folder** to search the Raindrop folder tree by name or path. Matching paths distinguish folders with the same name. **Include subfolders** is the initial setting. Hyperboard remembers the last choice for that user on the device. **This folder only** shows direct saves.
 
+## Raindrop previews
+
+Raindrop supplies a cover link for most bookmarks, but many of those links have expired. Hyperboard tries the cover first, then the preview image the bookmarked page declares for itself. Images smaller than 200 × 100 are skipped because icons look worse than a text card. Previews are stored locally, so they remain if the site later disappears.
+
+Some cards stay text only. Shadertoy refuses automated requests, and deleted YouTube videos have no thumbnail. Do not work around a site's refusal.
+
 ## Verification
 
 The five design reviews used a simulated library with all six services, Local copies and saved views. The combined-source regression tests in `test/navigation-browser.js` use synthetic data. Run `npm run test:browser` to check the sidebar, type row, same-name tags, folder paths, saved views, keyboard shortcuts and touch selection. Existing URLs and views using `tag` and `media` keep their original matching rules.

@@ -97,7 +97,11 @@ See the [project wiki](docs/wiki/index.md) for the [Trial access checks](docs/wi
 2. Set `RAINDROP_CLIENT_ID` and `RAINDROP_CLIENT_SECRET` in the server environment and restart Hyperboard. Use **Settings → Add connection → Raindrop → Connect Raindrop** to authorize your own account. Keep the client secret on the server. The connector uses [OAuth](https://developer.raindrop.io/v1/authentication/token) and makes only GET requests to the library API. That describes Hyperboard’s behavior. A token may grant broader permissions.
 3. Choose **Raindrop** and open a folder card to browse owned collections and Unsorted, or use **Find folder** to jump to one. **Include subfolders** shows the entire branch. **This folder only** shows direct bookmarks. Folder names stay separate from tags. Save a folder and its filters as a view. Open a grouped result to inspect individual saves of the same URL.
 
-Search includes Raindrop notes and highlights. Their text stays separate from personal Hyperboard notes. Files and permanent copies open in Raindrop. The connector excludes other users’ collections and downloads no file bodies. Review [Raindrop’s API terms](https://developer.raindrop.io/terms) and confirm the intended use with Raindrop before distribution.
+Search includes Raindrop notes and highlights. Their text stays separate from personal Hyperboard notes. Files and permanent copies open in Raindrop. The connector excludes other users’ collections and downloads no file bodies.
+
+Bookmark cards show Raindrop’s cover image. When a cover is missing or no longer loads, Hyperboard reads the bookmarked page once for its own preview image. Downloads run in the background after a sync and are resized and stored locally. These requests go from your server directly to the image hosts and bookmarked sites, and never to private network addresses. Failed links are retried after a day, a week and a month.
+
+ Review [Raindrop’s API terms](https://developer.raindrop.io/terms) and confirm the intended use with Raindrop before distribution.
 
 ### YouTube
 

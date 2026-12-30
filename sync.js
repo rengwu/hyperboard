@@ -4,6 +4,7 @@ import { importCosmos, pruneCopies } from './cosmos.js'
 import { syncRaindrop } from './raindrop.js'
 import { githubWorker, pauseGithub, syncGithub } from './github.js'
 import { syncYoutube } from './youtube.js'
+import { coverWorker } from './covers.js'
 import sharp from 'sharp'
 import { hash, check } from './store.js'
 
@@ -69,8 +70,9 @@ function prunePreviews(s, owner, source) {
     if (/^[a-f0-9]{64}$/.test(key) && !keep.has(key)) rmSync(dir + key, { force: true })
   }
 }
-export function scheduler(s, env, requestGithub = fetch, requestRaindrop = fetch, requestYoutube = fetch) {
+export function scheduler(s, env, requestGithub = fetch, requestRaindrop = fetch, requestYoutube = fetch, requestCover) {
   const github = githubWorker(s, requestGithub)
+  const covers = coverWorker(s, requestCover)
   const active = new Set()
   const running = (owner, name) => active.has(owner + ':' + name)
   // An edit can arrive while a change page or a previous media copy is in flight.
@@ -262,6 +264,7 @@ export function scheduler(s, env, requestGithub = fetch, requestRaindrop = fetch
         Date.now() + seconds * 1000,
         true,
       )
+      if (name === 'raindrop') void covers.run(owner)
     } catch (e) {
       if (name === 'github') pauseGithub(s, owner, e)
       const message =
@@ -280,5 +283,5 @@ export function scheduler(s, env, requestGithub = fetch, requestRaindrop = fetch
     for (const { owner } of s.all("SELECT owner FROM sources WHERE source='github'"))
       if (!running(owner, 'github')) void github.run(owner)
   }
-  return { tick, sync, running, editCosmos, github }
+  return { tick, sync, running, editCosmos, github, covers }
 }

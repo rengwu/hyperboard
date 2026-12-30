@@ -434,6 +434,19 @@ test('the sidebar and page share one top row', async t => {
     closed.push(shut.left)
   }
   assert.equal(new Set(closed).size, 1)
+  // The count follows the title closely, however short the title is.
+  await p.goto(base + '/?source=x')
+  await p.waitForSelector('#resultCount:not(:empty)')
+  const gap = () => p.evaluate(() => {
+    const text = document.createRange()
+    text.selectNodeContents(document.querySelector('#heading'))
+    return document.querySelector('#resultCount').getBoundingClientRect().left - text.getBoundingClientRect().right
+  })
+  assert.ok(await gap() < 12)
+  // A long title still has room in the narrowest one-line header.
+  await p.setViewportSize({ width: 600, height: 700 })
+  await p.evaluate(() => (document.querySelector('#heading').textContent = 'A very long title for a saved view of references'))
+  assert.ok(await p.evaluate(() => document.querySelector('#heading').offsetWidth) > 40)
 })
 
 test('the sidebar slides, reverses mid-motion and respects reduced motion', async t => {

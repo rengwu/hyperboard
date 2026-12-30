@@ -444,7 +444,7 @@ header.scrolled {
   margin-left: calc(var(--space-2) * -1);
 }
 #heading {
-  min-width: 60px;
+  min-width: 0;
   margin-right: var(--space-1);
   overflow: hidden;
   font-size: 16px;

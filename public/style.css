@@ -687,15 +687,408 @@ article.selected {
   opacity: 0.86;
 }
 @media (hover: hover) and (pointer: fine) {
-  article:hover .caption {
+  #feed.images article:hover .caption,
+  #feed.labels .wordless:hover .caption {
     opacity: 1;
+  }
+  #feed.cards article.media:hover {
+    background: var(--fill);
   }
   article.note:hover {
     background: var(--fill);
   }
 }
-article:focus-visible .caption {
+#feed.images article:focus-visible .caption,
+#feed.labels .wordless:focus-visible .caption {
   opacity: 1;
+}
+
+/* Card styles: labels sit on the picture, cards put the words below it. */
+.shot {
+  position: relative;
+  overflow: hidden;
+}
+.tile-label,
+.tile-body {
+  display: none;
+}
+#feed.labels .tile-label {
+  position: absolute;
+  left: 6px;
+  bottom: 6px;
+  display: block;
+  max-width: calc(100% - 12px);
+  padding: 4px 7px;
+  border-radius: var(--radius-tile);
+  background: rgb(12 12 13 / 0.8);
+  color: #fff;
+  font-size: 12px;
+  line-height: 16px;
+  pointer-events: none;
+}
+.tile-label p {
+  overflow: hidden;
+  font-weight: 500;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.post .tile-label p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  font-weight: 400;
+  white-space: normal;
+}
+.tile-label b {
+  font-weight: 600;
+}
+.tile-label div {
+  display: none;
+  align-items: center;
+  gap: 4px;
+  margin-top: 3px;
+  color: rgb(255 255 255 / 0.78);
+  white-space: nowrap;
+}
+.tile-label svg {
+  width: 11px;
+  height: 11px;
+}
+.tile-label span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tile-label time::before {
+  content: '·';
+  margin-right: 4px;
+}
+article:is(:hover, :focus-visible) .tile-label p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+article:is(:hover, :focus-visible) .tile-label div {
+  display: flex;
+}
+#feed.cards article.media {
+  background: none;
+  transition: background-color 150ms var(--ease-out);
+}
+#feed.cards .tile-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--related-space);
+  padding: 14px var(--space-4) var(--space-4);
+}
+.tile-body h3,
+.tile-body .text,
+.tile-body .desc {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+.tile-body h3 {
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 20px;
+  letter-spacing: -0.15px;
+  -webkit-line-clamp: 3;
+}
+.tile-body .desc {
+  color: var(--sub);
+  -webkit-line-clamp: 3;
+}
+.tile-body .text {
+  font-size: 14px;
+  line-height: 21px;
+  letter-spacing: -0.15px;
+  white-space: pre-line;
+  -webkit-line-clamp: 5;
+}
+.art .tile-body .text {
+  color: var(--sub);
+  font-size: 13px;
+  line-height: 19px;
+  letter-spacing: 0;
+  -webkit-line-clamp: 3;
+}
+.tile-body > .byline:first-child {
+  margin-top: 0;
+}
+#cardStyle {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  height: 32px;
+  padding: 2px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-control);
+}
+#cardStyle[hidden] {
+  display: none;
+}
+#cardStyle button {
+  display: grid;
+  place-items: center;
+  padding: 0 10px;
+  font-size: 12.5px;
+  white-space: nowrap;
+  border-radius: 5px;
+  color: var(--sub);
+}
+#cardStyle button:hover {
+  color: var(--ink);
+}
+#cardStyle button:focus-visible {
+  outline-offset: 0;
+}
+#cardStyle [aria-pressed='true'] {
+  background: var(--fill-strong);
+  color: var(--ink);
+}
+#cardStyle svg {
+  display: none;
+  width: 14px;
+  height: 14px;
+}
+@media (max-width: 1180px) {
+  #cardStyle button {
+    width: 28px;
+    padding: 0;
+  }
+  #cardStyle span {
+    display: none;
+  }
+  #cardStyle svg {
+    display: block;
+  }
+}
+@media (max-width: 585px) {
+  #cardStyle {
+    height: 36px;
+  }
+}
+
+/* Card style settings. The default's column is lit, followers sit in it quietly and exceptions are solid. */
+.style-grid {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+}
+.style-grid :is(th, td) {
+  padding: 0;
+  font-weight: 400;
+  text-align: center;
+}
+.style-grid [data-col] {
+  width: 112px;
+}
+.style-grid thead td:last-child {
+  width: 124px;
+}
+.style-grid thead th {
+  padding: 14px 0 10px;
+  font-weight: 500;
+  color: var(--sub);
+}
+.style-grid tbody tr {
+  border-top: 1px solid var(--line);
+}
+.style-grid tbody th {
+  text-align: left;
+}
+.who {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-left: 14px;
+  font-size: 14px;
+  font-weight: 500;
+}
+.who svg {
+  flex: none;
+  width: 15px;
+  height: 15px;
+  color: var(--sub);
+}
+.style-grid .main .who {
+  font-weight: 600;
+}
+.style-grid label {
+  position: relative;
+  display: grid;
+  place-items: center;
+  height: 44px;
+  cursor: pointer;
+}
+.style-grid label i {
+  width: 18px;
+  height: 18px;
+  border: 1.5px solid light-dark(rgb(17 17 17 / 0.45), rgb(255 255 255 / 0.4));
+  border-radius: 50%;
+}
+.style-grid label:hover i {
+  border-color: var(--sub);
+}
+.style-grid input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.style-grid[data-base='images'] [data-col='images'],
+.style-grid[data-base='labels'] [data-col='labels'],
+.style-grid[data-base='cards'] [data-col='cards'] {
+  background: var(--fill);
+}
+.style-grid[data-base='images'] th[data-col='images'],
+.style-grid[data-base='labels'] th[data-col='labels'],
+.style-grid[data-base='cards'] th[data-col='cards'] {
+  color: var(--ink);
+}
+.style-grid :checked + i {
+  border-color: var(--ink);
+  background: var(--ink);
+  box-shadow: inset 0 0 0 4px light-dark(#eaeaeb, #2a2a2c);
+}
+.style-grid .follows :checked + i {
+  border-color: transparent;
+  background: var(--muted);
+  box-shadow: none;
+  transform: scale(0.5);
+}
+.style-grid label:has(:focus-visible) {
+  outline: 2px solid var(--ink);
+  outline-offset: -4px;
+  border-radius: 8px;
+}
+.style-grid .end {
+  padding-right: 10px;
+  text-align: right;
+  white-space: nowrap;
+}
+.same {
+  padding-right: 9px;
+  color: var(--muted);
+  font-size: 12.5px;
+}
+.use-default {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 9px;
+  border-radius: 7px;
+  font-size: 12.5px;
+}
+.same[hidden],
+.use-default[hidden] {
+  display: none;
+}
+.use-default svg {
+  width: 13px;
+  height: 13px;
+  color: var(--sub);
+}
+.use-default:hover {
+  background: var(--fill);
+}
+.style-sample {
+  position: relative;
+  display: block;
+  width: 84px;
+  height: 58px;
+  margin: 0 auto 7px;
+  overflow: hidden;
+  border-radius: var(--radius-tile);
+  background: var(--raised);
+  box-shadow: 0 0 0 1px var(--line-strong);
+}
+/* A drawn landscape stands in for a saved picture. */
+.style-sample i {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at 74% 30%, #f3e3c2 0 6px, #0000 6.5px),
+    linear-gradient(155deg, #0000 58%, #46606b 58.5%),
+    linear-gradient(205deg, #0000 50%, #6c8791 50.5%),
+    #a9bdc2;
+}
+.style-sample b {
+  display: none;
+  position: absolute;
+  border-radius: 2px;
+}
+.style-sample[data-show='labels'] b {
+  display: block;
+  left: 5px;
+  bottom: 5px;
+  width: 50px;
+  height: 11px;
+  background: linear-gradient(#fff, #fff) 5px 50% / 38px 3px no-repeat rgb(12 12 13 / 0.84);
+}
+.style-sample[data-show='cards'] i {
+  bottom: 21px;
+}
+.style-sample[data-show='cards'] b {
+  display: block;
+  left: 7px;
+  bottom: 5px;
+  width: 60px;
+  height: 11px;
+  background:
+    linear-gradient(var(--ink), var(--ink)) 0 0 / 48px 3px no-repeat,
+    linear-gradient(var(--muted), var(--muted)) 0 8px / 34px 3px no-repeat;
+}
+@media (max-width: 585px) {
+  .style-grid [data-col] {
+    width: 62px;
+  }
+  .style-grid thead td:last-child {
+    width: 42px;
+  }
+  .style-grid thead th {
+    padding: 12px 0 8px;
+    font-size: 11px;
+  }
+  .style-sample {
+    width: 54px;
+    height: 44px;
+  }
+  .style-sample[data-show='labels'] b {
+    width: 40px;
+    background-size: 30px 3px;
+  }
+  .style-sample[data-show='cards'] b {
+    width: 40px;
+    background-size: 36px 3px, 26px 3px;
+  }
+  .who {
+    gap: 8px;
+    padding-left: 12px;
+    font-size: 13px;
+    white-space: nowrap;
+  }
+  .style-grid .end {
+    padding-right: 4px;
+  }
+  .same,
+  .use-default span {
+    display: none;
+  }
+  .use-default {
+    justify-content: center;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+  }
 }
 .play {
   position: absolute;

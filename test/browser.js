@@ -53,7 +53,7 @@ try {
     }
     await openSettings()
     assert.equal(await p.locator('header nav').count(), 0)
-    assert.deepEqual(await p.locator('#settingsPage h2').allTextContents(), ['Connections', 'Model access', 'General'])
+    assert.deepEqual(await p.locator('#settingsPage h2').allTextContents(), ['Connections', 'Model access', 'Card style', 'General'])
     const checkDivider = async (selector) => {
       const fullWidth = await p.locator(selector).evaluate(row => {
         const line = getComputedStyle(row, '::before')

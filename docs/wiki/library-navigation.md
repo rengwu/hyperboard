@@ -51,6 +51,14 @@ Cards were chosen over a chip row, path menus and columns in a prototype review 
 
 Use **Find folder** to search the Raindrop folder tree by name or path. Matching paths distinguish folders with the same name. **Include subfolders** is the initial setting. Hyperboard remembers the last choice for that user on the device. **This folder only** shows direct saves.
 
+## Card style
+
+Items with pictures have three styles: **Image only**, **Labels** (a short title on the picture) and **Details** (text below the picture, adapted to each source). Image only is the initial default.
+
+Settings has one default and an optional exception for All references, Linkding, X, Cosmos and Raindrop. Choosing the default's own style returns a source to following it. Changing the default never changes an exception. The switch beside Filters edits the page being viewed. Saved views and combined sources use the All references style. The choice is stored on the device. GitHub and YouTube always show details.
+
+Labels and Details were both kept after a prototype review on December 30, 2026. A second review chose the settings grid over sample cards, an exceptions list and a live preview.
+
 ## Raindrop previews
 
 Raindrop supplies a cover link for most bookmarks, but many of those links have expired. Hyperboard tries the cover first, then the preview image the bookmarked page declares for itself. Images smaller than 200 × 100 are skipped because icons look worse than a text card. Previews are stored locally, so they remain if the site later disappears.

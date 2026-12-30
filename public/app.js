@@ -49,6 +49,28 @@ function applyTheme() {
 }
 applyTheme()
 
+// How tiles with pictures explain themselves. Sources and All references follow the default unless set.
+const cardStyles = [['images', 'Image only', 'image'], ['labels', 'Labels', 'captions'], ['cards', 'Details', 'panel-bottom']]
+const styledSources = ['linkding', 'x', 'cosmos', 'raindrop', 'pinterest']
+const isStyle = (v) => cardStyles.some(([key]) => key === v)
+function cardPrefs() {
+  let saved = {}
+  try {
+    saved = JSON.parse(localStorage.cpCards || '{}') || {}
+  } catch {}
+  const only = Object.entries(saved.only || {}).filter(([key, v]) => (key === 'all' || styledSources.includes(key)) && isStyle(v))
+  return { base: isStyle(saved.base) ? saved.base : 'images', only: Object.fromEntries(only) }
+}
+// Choosing the default's own style returns a place to following it. Changing the default leaves exceptions alone.
+function setCardStyle(place, style) {
+  const prefs = cardPrefs()
+  if (!place) prefs.base = style
+  else if (style && style !== prefs.base) prefs.only[place] = style
+  else delete prefs.only[place]
+  localStorage.cpCards = JSON.stringify(prefs)
+}
+const styleOf = (place, prefs = cardPrefs()) => prefs.only[place] || prefs.base
+
 const modal = $('dialog'),
   drawer = $('settingsDrawer'),
   panel = $('panel'),
@@ -779,6 +801,9 @@ function header(preferences) {
   $('search').placeholder = bin ? 'Search the Bin' : 'Search ' + (activeView?.name || scope)
   $('search').setAttribute('aria-label', $('search').placeholder)
   $('filter').hidden = preferences || bin || gallery
+  // GitHub and YouTube tiles always show their details.
+  $('cardStyle').hidden = $('filter').hidden || (cardPlace() !== 'all' && !styledSources.includes(cardPlace()))
+  paintCards()
   const n = ['hidden', 'kind', 'favorite', ...repoFilterKeys].filter(k => filters[k] && !(k === 'kind' && xKinds)).length
   $('filter').classList.toggle('active', !!n)
   $('filterCount').hidden = !n
@@ -1020,6 +1045,31 @@ function binCard(p) {
     note ? `<p class="desc">${esc(note)}</p>` : ''
   }${badgeList(labels.map((t) => ['hash', t]))}<div class="byline">${sourceIcon(p.origin)}<span>${esc(host || originName(p.origin))}</span></div><span class="check" aria-hidden="true">${icon('check')}</span></article>`
 }
+const wordsIn = (s) => new Set(String(s).toLowerCase().match(/[\p{L}\p{N}]+/gu) || [])
+// Words worth showing: no generated titles, repeated descriptions or X's link to its own media.
+function cardFacts(p) {
+  const title = /^Cosmos save \d+$/.test(p.title || '') ? '' : String(p.title || '').trim()
+  const text = String(p.text || '').trim()
+  const known = wordsIn(title)
+  return {
+    title,
+    post: text.replace(/\s*https:\/\/t\.co\/\w+$/, '').replace(/\n\s*\n/g, '\n'),
+    desc: [...wordsIn(text)].every((w) => known.has(w)) ? '' : text,
+  }
+}
+// Both written forms are in the page, so switching styles needs no request or redraw.
+function cardWords(p, host, when) {
+  const { title, post, desc } = cardFacts(p)
+  const x = p.source === 'x'
+  const line = x ? post && `<b>${esc(p.title)}</b> ${esc(post.replace(/\s+/g, ' '))}` : esc(title)
+  const label = line
+    ? `<div class="tile-label" aria-hidden="true"><p>${line}</p><div>${sourceIcon(p.source)}<span>${esc(x ? p.author : host)}</span><time>${when}</time></div></div>`
+    : ''
+  const lead = x || p.source === 'cosmos'
+    ? (x ? post : title) && `<p class="text">${esc(x ? post : title)}</p>`
+    : `<h3>${esc(title)}</h3>${desc ? `<p class="desc">${esc(desc)}</p>` : ''}`
+  return { label, body: `<div class="tile-body">${lead}${badgeList(raindropBadges(p))}<div class="byline">${sourceIcon(p.source)}<span>${esc(x ? p.title : host)}</span><time>${when}</time></div></div>` }
+}
 function card(p) {
   if (p.source === 'bin') return binCard(p)
   if (isRepo(p)) return repoCard(p)
@@ -1046,7 +1096,8 @@ function card(p) {
     const caption = post
       ? `<strong>${esc(p.title)}</strong>${p.text ? `<p>${esc(p.text)}</p>` : ''}`
       : `<strong>${esc(p.title)}</strong><span>${esc(host)}</span>`
-    return `${open} media">${pictures}<div class="caption" aria-hidden="true">${caption}</div>${check}</article>`
+    const { label: words, body } = cardWords(p, host, when)
+    return `${open} media${words ? '' : ' wordless'}${p.source === 'cosmos' ? ' art' : ''}"><div class="shot">${pictures}<div class="caption" aria-hidden="true">${caption}</div>${words}</div>${body}${check}</article>`
   }
   const body = post
     ? `<p class="text">${esc(p.text)}</p>${p.quote ? `<blockquote>${esc(p.quote)}</blockquote>` : ''}<div class="byline">${xLogo}<span>${esc(p.title)}</span><time>${when}</time></div>`
@@ -1171,6 +1222,36 @@ const masonry = new ResizeObserver((entries) => {
   }
   schedulePreview()
 })
+const cardPlace = () => {
+  const [only, ...rest] = sourceList()
+  return only && !rest.length ? only : 'all'
+}
+function paintCards() {
+  const style = styleOf(cardPlace())
+  for (const [key] of cardStyles) $('feed').classList.toggle(key, key === style)
+  $('cardStyle').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.style === style)))
+}
+// Changing style keeps the tile being read where it is.
+function switchCards(style) {
+  const scroller = mobile.matches ? document.scrollingElement : panel
+  const tiles = [...$('feed').children].filter((t) => t.dataset.id)
+  const edge = document.querySelector('.search').getBoundingClientRect().bottom + 20
+  const held = scroller.scrollTop > 1 && tiles.find((t) => t.getBoundingClientRect().bottom > edge + 40)
+  const before = held && held.getBoundingClientRect().top
+  setCardStyle(cardPlace(), style)
+  paintCards()
+  const gutter = parseFloat(getComputedStyle($('feed')).columnGap)
+  const heights = tiles.map((t) => t.getBoundingClientRect().height)
+  tiles.forEach((t, i) => t.style.setProperty('--rows', Math.ceil(heights[i] + gutter)))
+  if (held) scroller.scrollTop += held.getBoundingClientRect().top - before
+  checkForMore()
+}
+$('cardStyle').innerHTML = cardStyles.map(([key, label, symbol]) =>
+  `<button type="button" data-style="${key}" aria-label="${label}" title="${label}">${icon(symbol)}<span>${label}</span></button>`).join('')
+$('cardStyle').onclick = (e) => {
+  const b = e.target.closest('button')
+  if (b) switchCards(b.dataset.style)
+}
 async function render() {
   if (!me) return
   readLocation()
@@ -2125,6 +2206,50 @@ function generalSettings() {
   </div>`
 }
 
+function cardSettings() {
+  const places = [['all', 'All references', icon('layout-grid')],
+    ...availableSources().filter((k) => styledSources.includes(k)).map((k) => [k, sourceNames[k], sourceIcon(k)])]
+  const cells = (name, who) => cardStyles.map(([key, label]) =>
+    `<td data-col="${key}"><label><input type="radio" name="${name}" value="${key}" aria-label="${esc(who)}: ${label}"><i></i></label></td>`).join('')
+  const sample = (key) => `<span class="style-sample" data-show="${key}" aria-hidden="true"><i></i><b></b></span>`
+  return `<div class="pref-group"><table class="style-grid" aria-label="Card style for the default and each source">
+    <thead><tr><td></td>${cardStyles.map(([key, label]) => `<th scope="col" data-col="${key}">${sample(key)}${label}</th>`).join('')}<td></td></tr></thead>
+    <tbody><tr class="main"><th scope="row"><span class="who">Default</span></th>${cells('card-default', 'Default')}<td></td></tr>
+    ${places.map(([key, label, symbol]) => `<tr data-place="${key}"><th scope="row"><span class="who">${symbol}<span>${esc(label)}</span></span></th>${cells('card-' + key, label)}
+      <td class="end"><span class="same">Default</span><button type="button" class="use-default" aria-label="Use the default for ${esc(label)}" title="Use default">${icon('undo-2')}<span>Use default</span></button></td></tr>`).join('')}</tbody>
+    </table></div><p class="pref-caption">The switch above your library changes only the page you’re viewing. All references also covers saved views and combined sources. GitHub Stars and YouTube always show details. Saved on this device.</p>`
+}
+function bindCardSettings(grid) {
+  const paint = () => {
+    const prefs = cardPrefs()
+    grid.dataset.base = prefs.base
+    grid.querySelectorAll('.main input').forEach((i) => (i.checked = i.value === prefs.base))
+    grid.querySelectorAll('[data-place]').forEach((row) => {
+      const own = !!prefs.only[row.dataset.place]
+      row.classList.toggle('follows', !own)
+      row.querySelector('.same').hidden = own
+      row.querySelector('.use-default').hidden = !own
+      row.querySelectorAll('input').forEach((i) => {
+        i.checked = i.value === styleOf(row.dataset.place, prefs)
+        if (i.checked && !own) i.setAttribute('aria-description', 'Following the default')
+        else i.removeAttribute('aria-description')
+      })
+    })
+  }
+  grid.onchange = (e) => {
+    setCardStyle(e.target.closest('[data-place]')?.dataset.place, e.target.value)
+    paint()
+  }
+  grid.onclick = (e) => {
+    const row = e.target.closest('.use-default')?.closest('[data-place]')
+    if (!row) return
+    setCardStyle(row.dataset.place, null)
+    paint()
+    row.querySelector('input:checked').focus()
+  }
+  paint()
+}
+
 function confirmSetting(title, message, action, run) {
   show(title, `<p>${esc(message)}</p><div class="row end">
     <button class="pill" id="cancelSetting" autofocus>Cancel</button>
@@ -2144,8 +2269,10 @@ function settings() {
     ${section('connections', 'Connections', `<div class="pref-group" id="connectionList">${connectionList()}</div>`,
       `<button class="pill" id="status">${icon('refresh-cw')}Refresh</button>`)}
     ${section('access', 'Model access', accessSettings())}
+    ${section('cardStyles', 'Card style', cardSettings())}
     ${section('general', 'General', generalSettings())}
   </div>`
+  bindCardSettings(page.querySelector('.style-grid'))
   $('theme').onchange = (e) => {
     localStorage.cpTheme = e.target.value
     applyTheme()

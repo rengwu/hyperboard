@@ -53,9 +53,11 @@ Use **Find folder** to search the Raindrop folder tree by name or path. Matching
 
 ## Top row
 
-The sidebar's top row and the page header share one center line, and the header is 48px tall on every page. Controls in the row use the `--control` height and new ones should too. Long titles shorten, then search narrows. The sidebar button keeps its size and height whether the sidebar is open or closed, so it can be animated later. On phones, search moves to a second line and controls are larger.
+The sidebar's top row and the page header share one center line, and the header is 48px tall on every page. Controls in the row use the `--control` height and new ones should too. Long titles shorten, then search narrows. The sidebar button keeps its size and height whether the sidebar is open or closed, so it slides in a straight line. On phones, search moves to a second line and controls are larger.
 
 This was chosen on December 30, 2026 over a 44px header, a bar across the whole window and a page that runs to the window edge.
+
+Opening or closing the sidebar takes 280ms. The page takes its final layout at once and items in view move there, so the board is laid out only once. Cards that change column fade instead of crossing the board. Clicking again reverses from the current position. With reduced motion turned on, the change is instant.
 
 ## Card style
 

@@ -696,19 +696,19 @@ article.selected {
   opacity: 0.86;
 }
 @media (hover: hover) and (pointer: fine) {
-  #feed.images article:hover .caption,
-  #feed.labels .wordless:hover .caption {
+  .images article:hover .caption,
+  .labels .wordless:hover .caption {
     opacity: 1;
   }
-  #feed.cards article.media:hover {
+  .cards article.media:hover {
     background: var(--fill);
   }
   article.note:hover {
     background: var(--fill);
   }
 }
-#feed.images article:focus-visible .caption,
-#feed.labels .wordless:focus-visible .caption {
+.images article:focus-visible .caption,
+.labels .wordless:focus-visible .caption {
   opacity: 1;
 }
 
@@ -721,7 +721,7 @@ article.selected {
 .tile-body {
   display: none;
 }
-#feed.labels .tile-label {
+.labels .tile-label {
   position: absolute;
   left: 6px;
   bottom: 6px;
@@ -782,11 +782,11 @@ article:is(:hover, :focus-visible) .tile-label p {
 article:is(:hover, :focus-visible) .tile-label div {
   display: flex;
 }
-#feed.cards article.media {
+.cards article.media {
   background: none;
   transition: background-color 150ms var(--ease-out);
 }
-#feed.cards .tile-body {
+.cards .tile-body {
   display: flex;
   flex-direction: column;
   gap: var(--related-space);
@@ -3416,6 +3416,47 @@ article.bin .desc {
   }
   .collapsed #menu {
     display: grid;
+  }
+  /* While the sidebar slides, the panel's box covers both of its positions and a clip shows the moving part. */
+  .sliding aside {
+    display: flex;
+    pointer-events: none;
+  }
+  .sliding main {
+    left: var(--frame);
+    border-color: transparent;
+  }
+  .sliding:not(.collapsed) main {
+    padding-left: calc(var(--side) - var(--frame));
+  }
+  .sliding header {
+    box-shadow: calc(var(--frame) - var(--side)) 0 0 var(--panel);
+  }
+  .sliding :is(#menu, .collapse) {
+    opacity: 0;
+  }
+  .leaving article {
+    position: fixed;
+  }
+  .panel-edge {
+    position: fixed;
+    inset: var(--frame);
+    z-index: 3;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-panel);
+    pointer-events: none;
+  }
+  .rail-button {
+    position: fixed;
+    left: 0;
+    z-index: 5;
+    width: 28px;
+    height: 28px;
+    color: var(--muted);
+  }
+  .rail-button svg {
+    width: 15px;
+    height: 15px;
   }
   /* Settings centers its title, but the button stays at the panel's edge as on other pages. */
   .preferences #menu {

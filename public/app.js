@@ -1231,21 +1231,24 @@ function paintCards() {
   for (const [key] of cardStyles) $('feed').classList.toggle(key, key === style)
   $('cardStyle').querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.style === style)))
 }
-// Changing style keeps the tile being read where it is.
-function switchCards(style) {
+// Applies a layout change in one step and keeps the tile being read where it is.
+function relayout(change) {
   const scroller = mobile.matches ? document.scrollingElement : panel
   const tiles = [...$('feed').children].filter((t) => t.dataset.id)
   const edge = document.querySelector('.search').getBoundingClientRect().bottom + 20
   const held = scroller.scrollTop > 1 && tiles.find((t) => t.getBoundingClientRect().bottom > edge + 40)
   const before = held && held.getBoundingClientRect().top
-  setCardStyle(cardPlace(), style)
-  paintCards()
+  change()
   const gutter = parseFloat(getComputedStyle($('feed')).columnGap)
   const heights = tiles.map((t) => t.getBoundingClientRect().height)
   tiles.forEach((t, i) => t.style.setProperty('--rows', Math.ceil(heights[i] + gutter)))
   if (held) scroller.scrollTop += held.getBoundingClientRect().top - before
   checkForMore()
 }
+const switchCards = (style) => relayout(() => {
+  setCardStyle(cardPlace(), style)
+  paintCards()
+})
 $('cardStyle').innerHTML = cardStyles.map(([key, label, symbol]) =>
   `<button type="button" data-style="${key}" aria-label="${label}" title="${label}">${icon(symbol)}</button>`).join('')
 $('cardStyle').onclick = (e) => {
@@ -2987,10 +2990,111 @@ function setCombining(enabled) {
   }
   if (!enabled) $('rail').classList.remove('open')
 }
+// The page takes its final layout at once, then everything in view moves there from where it was.
+// Only transforms and a clip animate, so the board is laid out once however long the motion takes.
+let slide = null
+function slideRail() {
+  const body = document.body
+  const flip = () => {
+    localStorage.cpCollapsed = body.classList.toggle('collapsed') ? '1' : '0'
+  }
+  const focusButton = () => (body.classList.contains('collapsed') ? $('menu') : $('rail').querySelector('.collapse')).focus({ preventScroll: true })
+  if (reducedMotion.matches) {
+    relayout(flip)
+    return focusButton()
+  }
+  const box = (el) => el.getBoundingClientRect()
+  const inView = (r) => r.width && r.bottom > -200 && r.top < innerHeight + 200
+  const parts = () => [
+    ...document.querySelectorAll('header > :not(.spacer, #menu), #library > :not(#feed), #feed > *, #settingsPage > *'),
+  ].filter((el) => el.getClientRects().length)
+  // Read positions before cancelling, so a second click turns back from mid-motion.
+  const from = new Map(parts().map((el) => [el, box(el)]))
+  const collapsed = body.classList.contains('collapsed')
+  const edgeFrom = slide ? box(slide.edge).left : box(panel).left
+  const side = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--side'))
+  const railFrom = slide ? box($('rail')).left : collapsed ? -side : 0
+  const fadeFrom = slide ? getComputedStyle($('rail')).opacity : collapsed ? 0 : 1
+  const buttonFrom = box(slide ? slide.button : collapsed ? $('menu') : $('rail').querySelector('.collapse'))
+  slide?.stop()
+  relayout(flip)
+  const closing = !collapsed
+  const edgeTo = box(panel).left
+  const buttonTo = box(closing ? $('menu') : $('rail').querySelector('.collapse'))
+  const to = parts().map((el) => [el, box(el)])
+
+  const edge = document.createElement('div')
+  edge.className = 'panel-edge'
+  const button = $('menu').cloneNode(true)
+  button.removeAttribute('id')
+  button.className = 'icon rail-button'
+  button.setAttribute('aria-hidden', 'true')
+  button.tabIndex = -1
+  button.onclick = toggleRail
+  button.style.top = buttonTo.top + 'px'
+  // Copies of tiles that leave their old column, shown behind the ones that move.
+  const leaving = document.createElement('div')
+  leaving.className = 'leaving ' + styleOf(cardPlace())
+  leaving.inert = true
+  $('library').before(leaving)
+  body.append(edge, button)
+  body.classList.add('sliding')
+
+  const running = []
+  const play = (el, frames, easing = 'cubic-bezier(0.32, 0.72, 0, 1)') => running.push(el.animate(frames, { duration: 280, easing, fill: 'both' }))
+  const start = box(panel).left
+  const clip = (x) => ({ clipPath: `inset(0 0 0 ${x - start}px round 12px)` })
+  play(panel, [clip(edgeFrom), clip(edgeTo)])
+  play(edge, [{ left: edgeFrom + 'px' }, { left: edgeTo + 'px' }])
+  play(button, [buttonFrom, buttonTo].map((r) => ({ transform: `translateX(${r.left}px)` })))
+  play($('rail'), [
+    { transform: `translateX(${railFrom}px)`, opacity: fadeFrom },
+    { transform: `translateX(${closing ? -side : 0}px)`, opacity: closing ? 0 : 1 },
+  ])
+  for (const [el, b] of to) {
+    const a = from.get(el)
+    if (!inView(b) && !(a && inView(a))) continue
+    const tile = el.parentElement === $('feed')
+    // A tile that changes column by a long way fades in instead of crossing the board.
+    if (!a || (tile && Math.hypot(a.left - b.left, a.top - b.top) > b.width * 1.6)) {
+      play(el, [{ opacity: 0 }, { opacity: 1 }], 'ease')
+      if (a && inView(a)) {
+        const copy = el.cloneNode(true)
+        copy.querySelectorAll('video').forEach((v) => v.remove())
+        copy.style.cssText = `left:${a.left}px;top:${a.top}px;width:${a.width}px`
+        leaving.append(copy)
+        play(copy, [{ opacity: 1 }, { opacity: 0, offset: 0.6 }, { opacity: 0 }], 'ease')
+      }
+      continue
+    }
+    const scale = tile ? a.width / b.width : 1
+    if (a.left === b.left && a.top === b.top && scale === 1) continue
+    play(el, [
+      { transformOrigin: '0 0', transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${scale})` },
+      { transformOrigin: '0 0', transform: 'none' },
+    ])
+  }
+  const current = (slide = {
+    edge,
+    button,
+    stop() {
+      if (slide === current) slide = null
+      running.forEach((a) => a.cancel())
+      edge.remove()
+      button.remove()
+      leaving.remove()
+      body.classList.remove('sliding')
+    },
+  })
+  focusButton()
+  Promise.all(running.map((a) => a.finished)).then(() => {
+    if (slide === current) current.stop()
+  }, () => {})
+}
 function toggleRail() {
   if (!mobile.matches) {
     setCombining(false)
-    localStorage.cpCollapsed = document.body.classList.toggle('collapsed') ? '1' : '0'
+    slideRail()
   } else if ($('rail').classList.contains('open')) setCombining(false)
   else $('rail').classList.add('open')
 }

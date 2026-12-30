@@ -423,8 +423,10 @@ test('the sidebar and page share one top row', async t => {
     await p.waitForSelector('#heading:not(:empty)')
     const open = await row()
     await p.click('.collapse')
+    await p.waitForSelector('body:not(.sliding)', { state: 'attached' })
     const shut = await row()
     await p.click('#menu')
+    await p.waitForSelector('body:not(.sliding)', { state: 'attached' })
     assert.equal(open.centers.length, 1, path)
     assert.deepEqual(shut.centers, open.centers, path)
     assert.deepEqual(shut.button, open.button, path)
@@ -432,4 +434,51 @@ test('the sidebar and page share one top row', async t => {
     closed.push(shut.left)
   }
   assert.equal(new Set(closed).size, 1)
+})
+
+test('the sidebar slides, reverses mid-motion and respects reduced motion', async t => {
+  const { base, cookie } = await library(t)
+  const browser = await chromium.launch()
+  t.after(() => browser.close())
+  const p = await browser.newPage({ viewport: { width: 1200, height: 700 } })
+  p.setDefaultTimeout(4000)
+  const errors = []
+  p.on('pageerror', e => errors.push(e.message))
+  await p.context().addCookies([{ name: 'cp_collection', url: base, value: cookie }])
+  await p.goto(base)
+  await p.waitForSelector('article')
+  // Freeze the motion at a moment and read where the moving parts are.
+  const at = time => p.evaluate(time => {
+    for (const a of document.getAnimations()) if (a.effect.getTiming().duration === 280) {
+      a.pause()
+      a.currentTime = time
+    }
+    return ['.panel-edge', '.rail-button', '#rail', '#heading'].map(s => Math.round(document.querySelector(s).getBoundingClientRect().left))
+  }, time)
+  const click = selector => p.evaluate(s => document.querySelector(s).click(), selector)
+  const settle = async () => {
+    await p.evaluate(() => document.getAnimations().forEach(a => a.finish()))
+    await p.waitForSelector('body:not(.sliding)', { state: 'attached' })
+    assert.equal(await p.locator('.panel-edge, .rail-button, .leaving').count(), 0)
+  }
+  const title = () => p.evaluate(() => Math.round(document.querySelector('#heading').getBoundingClientRect().left))
+  const opened = await title()
+  await click('.collapse')
+  assert.deepEqual(await at(0), [200, 164, 0, opened])
+  const middle = await at(90)
+  await click('.rail-button')
+  assert.deepEqual(await at(0), middle)
+  await settle()
+  assert.equal(await title(), opened)
+  await click('.collapse')
+  await settle()
+  assert.equal(await p.evaluate(() => document.activeElement.id), 'menu')
+  await click('#menu')
+  const [edge, , rail] = await at(0)
+  assert.deepEqual([edge, rail], [8, -200])
+  await settle()
+  await p.emulateMedia({ reducedMotion: 'reduce' })
+  await click('.collapse')
+  assert.equal(await p.evaluate(() => document.body.className), 'collapsed')
+  assert.deepEqual(errors, [])
 })

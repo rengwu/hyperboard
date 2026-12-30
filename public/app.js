@@ -444,6 +444,12 @@ function chooseSource(key, event) {
     $('rail').querySelector(`[data-tab="${key}"]`)?.focus({ preventScroll: true })
 }
 function openFolder(id) {
+  if (!id) {
+    const top = currentQuery()
+    delete top.folder
+    delete top.direct
+    return refine(top)
+  }
   const next = filters.source === 'raindrop' ? currentQuery() : { source: 'raindrop' }
   next.folder = String(id)
   if (!filters.folder && localStorage[directPreference()] === '1') next.direct = '1'
@@ -1458,8 +1464,13 @@ function folderCards() {
     Object.keys(filters).every(k => ['source', 'folder', 'direct'].includes(k))
   const kids = folderKids()
   const cards = browsing ? kids.get(String(filters.folder || '')) || [] : []
-  el.hidden = !cards.length
-  if (!cards.length) return el.replaceChildren()
+  const inside = browsing && filters.folder
+  el.hidden = !cards.length && !inside
+  if (el.hidden) return el.replaceChildren()
+  const parent = inside && folderChain(filters.folder).at(-2)
+  const parentName = parent ? parent.title || 'Untitled' : 'All folders'
+  const up = inside ? `<button class="folder-card up" data-open="${esc(parent?.id ?? '')}" aria-label="Up to ${esc(parentName)}" title="Up to ${esc(parentName)}"><span class="folder-name">${
+    icon('corner-left-up')}<span>${esc(parentName)}</span></span></button>` : ''
   const closed = localStorage[foldersClosed()] === '1'
   const card = f => {
     const children = kids.get(String(f.id)) || []
@@ -1471,11 +1482,12 @@ function folderCards() {
   // One heading, usually Raindrop's default "Collections", tells you nothing.
   const headings = new Set(cards.map(f => f.group).filter(Boolean)).size > 1
   const groups = Map.groupBy(cards, f => headings ? String(f.group || '') : '')
-  el.innerHTML = `<h2><button id="toggleFolders" aria-expanded="${!closed}" aria-controls="folderBox">${icon('chevron-right')}Folders <small>${cards.length}</small></button></h2>
-    <div id="folderBox"${closed ? ' hidden' : ''}>${[...groups].map(([name, list]) => (name ? `<h3>${esc(name)}</h3>` : '') +
-      `<div class="folder-grid">${list.map(card).join('')}</div>`).join('')}</div>`
+  // Without subfolders there is nothing to collapse, so the way up stands alone.
+  el.innerHTML = !cards.length ? `<div class="folder-grid">${up}</div>` : `<h2><button id="toggleFolders" aria-expanded="${!closed}" aria-controls="folderBox">${icon('chevron-right')}Folders <small>${cards.length}</small></button></h2>
+    <div id="folderBox"${closed ? ' hidden' : ''}>${[...groups].map(([name, list], i) => (name ? `<h3>${esc(name)}</h3>` : '') +
+      `<div class="folder-grid">${i ? '' : up}${list.map(card).join('')}</div>`).join('')}</div>`
   el.querySelectorAll('[data-open]').forEach(b => (b.onclick = () => openFolder(b.dataset.open)))
-  $('toggleFolders').onclick = () => {
+  if (cards.length) $('toggleFolders').onclick = () => {
     const open = $('toggleFolders').getAttribute('aria-expanded') !== 'true'
     localStorage[foldersClosed()] = open ? '' : '1'
     moveFolders(open)
@@ -1526,13 +1538,7 @@ function contextBar() {
     .join('')}</div></div>`
   el.querySelectorAll('[data-open]').forEach(
     (b) =>
-      (b.onclick = () => {
-        if (b.dataset.open) return openFolder(b.dataset.open)
-        const next = currentQuery()
-        delete next.folder
-        delete next.direct
-        refine(next)
-      }),
+      (b.onclick = () => openFolder(b.dataset.open)),
   )
   el.querySelectorAll('[data-direct]').forEach((b) => (b.onclick = () => changeFilter('direct', b.dataset.direct)))
   icons()
